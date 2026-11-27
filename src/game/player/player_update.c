@@ -24,6 +24,11 @@
 #include "enemy/enemy.h"
 #include "input/pad.h"
 
+/* Native analog module: same EE compiler/ABI as the game. */
+extern u16 KF4Analog_Held(u16 held);
+extern u16 KF4Analog_LadderHeld(u16 held);
+extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look);
+
 static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
 static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
 static PlayerShot *item_shot;                     /* 0x44711C shot for projectile and bow handlers */
@@ -198,7 +203,7 @@ void Player_Update(void) {
     if (game_status.player_control == 0 || (game_status.update_hold_flags & 1)) {
         Player_StopWalking();
     }
-    held = pad_state.held;
+    held = KF4Analog_Held(pad_state.held);
     pressed = pad_state.pressed;
     player_previous = player_state;
 
@@ -326,7 +331,7 @@ void Player_Update(void) {
     if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1)) {
         Player_Move(held, pressed);
         Player_ApplyGroundEffects();
-        Ladder_DispatchPad(held, pressed);
+        Ladder_DispatchPad(KF4Analog_LadderHeld(held), pressed);
         Player_UpdateBreath();
         Player_UpdateAilmentImmunity();
         Player_UpdateDying();
@@ -1260,6 +1265,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
             }
         }
     }
+
+    KF4Analog_Apply(buttons, top_speed, top_turn, top_look);
 
     /* falling */
     if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1) && !(PLAYER_IS_ON_LADDER(&player_state))) {
