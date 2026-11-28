@@ -16,7 +16,7 @@ The goal is to bring modern controls, quality-of-life improvements, and new game
 - [x] Adjustable movement acceleration and deceleration (implemented, testing)
 - [x] Adjustable field of view (FOV)
 - [x] Persistent settings on Memory Card
-- [ ] Dash mechanic
+- [x] Dash mechanic
 - [ ] HolyLand-inspired item shortcuts and HUD
 - [ ] Further gameplay and quality-of-life improvements
 
