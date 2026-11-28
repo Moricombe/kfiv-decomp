@@ -7,22 +7,47 @@ The goal is to bring modern controls, quality-of-life improvements, and new game
 ### Features
 
 - [x] Full dual-analog controls
-- [x] Native customizable button mapping
-- [ ] Adjustable analog sensitivity and deadzones
-- [ ] HolyLand-inspired item shortcuts
+- [x] Customizable button mapping with conflict detection
+- [x] Adjustable horizontal and vertical camera sensitivity
+- [x] Independent radial stick deadzones
+- [x] Adjustable camera response curve
+- [x] Invert Y axis
+- [x] Native Controls menu using original UI artwork
+- [ ] Adjustable movement acceleration and deceleration (implemented, testing)
+- [ ] Adjustable field of view (FOV)
+- [ ] Persistent settings on Memory Card
 - [ ] Dash mechanic
-- [ ] All regions compatibility
-- [ ] Native USB DualShock 4 support (based on opl drivers)
+- [ ] HolyLand-inspired item shortcuts and HUD
 - [ ] Further gameplay and quality-of-life improvements
 
-Developed and tested on both PCSX2 and real PlayStation 2 hardware.
+### Development Tools
+
+- Extended non-matching ELF build system
+- Incremental ISO patching
+- KF4.DAT archive unpacking and repacking
+- TMX texture export and import
+- Incremental resource patching
+
+### Compatibility
+
+- NTSC-U / SLUS-20318
+- PCSX2
+- Real PlayStation 2 hardware
 
 **Work in progress.**
 
-All credit for the original decompilation and PC port goes to their respective developers.
+No original game assets or precompiled game executables are distributed.
+
+### Credits
+
+- **Voicedrew11** — original KFIV decompilation, "HolyLand" PC port and QoL inspiration
+- **TheStolenBattenberg** — [ToolsForKFIV](https://github.com/TheStolenBattenberg/ToolsForKFIV)
 
 ---
 
+## Original project README
+
+---
 
 
 # kfiv-decomp
