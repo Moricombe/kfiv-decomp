@@ -1,0 +1,22 @@
+{
+  "src/game/core/game_loop.c": [
+    "7aa916b7727194021717ff966d45b1dfa716f16ee8b46052f2af65da4cfba9ac",
+    "c65d327dd67bd68ee6e93cf2f1ebe0dedc43ec753af5c136107b1112cd2a200e"
+  ],
+  "src/mod/analog.c": [
+    "9a1b056743e606265ce89f1272c65b15b2b0650580c26f2f98380238f08de45b",
+    "6153e022fb0c5c9c25a8c6c4abc99e9bc150d1fd09d8b06c863f7725b5b75c45"
+  ],
+  "src/mod/keyconfig.c": [
+    "3d0a32feede9289e7228a19731a9a5924a3bc42e0d1e66187b8666b929b5d55d",
+    "cc372d0806175c83411901627dc890d70fd89086982a319131a633db477d85f6"
+  ],
+  "tools/movement_v1/test_input.c": [
+    "2d187f8ab2022a9c4494b45d72e357df37da33367b700b2eec56fc3a2d8ee70b",
+    "76c676687278007d1f73beedb94e3aedbb04578c84a5e9ad18dae13f6aba535a"
+  ],
+  "tools/test_movement_v1.py": [
+    "5c50aa984a0cc0aca872ac23fa6dc3f81b0df91af0f3ddbfeadae5907dc3597e",
+    "7aaf497f4288b9ead196b7ec986b5742ea7a1c0f86ca46b5c7d9d0cea9d4d7c4"
+  ]
+}

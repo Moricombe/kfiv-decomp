@@ -369,7 +369,8 @@ def build(extended):
         die("KF4_RETAIL_SLOTS requires --extended")
     slot_units = {"src/game/ui/menu_screens.c", "src/game/core/game_loop.c",
                   "src/game/input/input.c", "src/game/player/player_update.c",
-                  "src/game/player/magic_ladder.c", "src/game/core/game.c"}
+                  "src/game/player/magic_ladder.c", "src/game/core/game.c",
+                  "src/game/player/attack.c"}
     changed_headers = headers_hash() != m['headers']
     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
     if extra and not extended:

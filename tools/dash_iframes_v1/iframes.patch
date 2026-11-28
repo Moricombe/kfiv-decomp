@@ -1,0 +1,300 @@
+--- a/src/mod/analog.c
++++ b/src/mod/analog.c
+@@ -673,6 +673,24 @@
+ static AnalogStick dash_dir;
+ static f32 dash_yaw;
+ static u8 dash_ticks, dash_ready, dash_moved, dash_recovery;
++static u8 dash_iframe_count;
++static u32 dash_iframe_frame;
++extern u32 frame_counter;
++
++/* Seven movement ticks: protect the first 2..6, never the final tick.
++ * Weight and effective Physical are sampled only when the paid dash starts.
++ * Integer floor of 2 + 2*(1-load) + 2*clamp((power-20)/80,0,1).
++ * Retail max_weight is derived from Physical; s32 products fit its range. */
++static int dash_iframe_budget(void) {
++    int weight = player_state.weight;
++    int limit = player_state.max_weight;
++    int power = player_state.power;
++    if (limit <= 0 || weight > limit) return 0;
++    if (weight < 0) weight = 0;
++    if (power < 20) power = 20;
++    if (power > 100) power = 100;
++    return 2 + (160 * (limit - weight) + 2 * (power - 20) * limit) / (80 * limit);
++}
+ 
+ /* Weight is the sum of at most nine u16 item weights in retail, so
+  * multiplication by 1800 fits s32 even at the maximum valid item weights.
+@@ -734,6 +752,7 @@
+         player_state.walk_speed = player_state.strafe_speed = 0.0f;
+     }
+     dash_ticks = dash_ready = dash_moved = 0;
++    dash_iframe_count = 0;
+ }
+ 
+ /* Menu/map entry points can run synchronously without a Player_Update.
+@@ -790,6 +809,20 @@
+         !(player_state.equipment[EQUIP_SHIELD] == ITEM_WORN_INDEX(ITEM_ANCIENT_SHIELD) &&
+           !PLAYER_WEARS_ANCIENT_SET(&player_state)) &&
+         screen_fade.step == 0;
++}
++
++/* Preserve all retail hit vetoes. An attack is evaded only after a paid
++ * movement tick has actually been applied in this game-loop frame. Script
++ * updates before Player_Update, paused/skipped updates, recovery and late
++ * cancellation cannot inherit the previous frame's protection. */
++int KF4Dash_CanTakeHit(int cooldown) {
++    if (player_state.hp_now == 0 || game_status.player_control == 0 ||
++        (game_status.update_hold_flags & 1) || cooldown != 0) return 0;
++    if (dash_moved && dash_iframe_count &&
++        dash_iframe_frame == frame_counter &&
++        dash_ticks >= DASH_TICKS - dash_iframe_count &&
++        dash_allowed() && !PLAYER_IS_AIRBORNE(&player_state)) return 0;
++    return 1;
+ }
+ 
+ /* Translate physical bindings into a private, fixed gameplay action word.
+@@ -986,11 +1019,13 @@
+         if (dash_ticks == DASH_TICKS) {
+             player_state.power_gauge -= dash_cost();
+             dash_recovery = DASH_RECOVERY_TICKS;
++            dash_iframe_count = (u8)dash_iframe_budget();
+             Sound_PlayCommon(0x22);
+         }
+         dash_ready = 0;
+         dash_moved = 1;
+         --dash_ticks;
++        dash_iframe_frame = frame_counter;
+     }
+ }
+ #endif
+--- a/src/game/player/attack.c
++++ b/src/game/player/attack.c
+@@ -15,6 +15,8 @@
+ #include "save/save_state.h"
+ #include "sound/sound_game.h"
+ #include <stdlib.h>
++
++extern int KF4Dash_CanTakeHit(int cooldown);
+ 
+ #define IS_PLAYER(owner) ((owner) == (Entity *)&player_state)
+ #define HIT_STRENGTH_LIGHT_MAX_PERCENT 33.3334f
+@@ -694,17 +696,8 @@
+             owner->flags |= ENTITY_FLAG_RAISE_RANGED_WEIGHT;
+         }
+     }
+-    if (player_state.hp_now == 0) {
+-        return;
+-    }
+-    if (game_status.player_control == 0) {
+-        return;
+-    }
+-    if (game_status.update_hold_flags & 1) {
+-        return;
+-    }
+     blocked = request->player_hit_cooldown;
+-    if (blocked != 0) {
++    if (!KF4Dash_CanTakeHit(blocked)) {
+         return;
+     }
+     percent = 100;
+--- a/tools/modbuild.py
++++ b/tools/modbuild.py
+@@ -369,7 +369,8 @@
+         die("KF4_RETAIL_SLOTS requires --extended")
+     slot_units = {"src/game/ui/menu_screens.c", "src/game/core/game_loop.c",
+                   "src/game/input/input.c", "src/game/player/player_update.c",
+-                  "src/game/player/magic_ladder.c", "src/game/core/game.c"}
++                  "src/game/player/magic_ladder.c", "src/game/core/game.c",
++                  "src/game/player/attack.c"}
+     changed_headers = headers_hash() != m['headers']
+     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
+     if extra and not extended:
+--- a/tools/movement_v1/test_input.c
++++ b/tools/movement_v1/test_input.c
+@@ -7,6 +7,7 @@
+ PlayerState player_state;
+ GameStatus game_status;
+ ScreenFade screen_fade;
++u32 frame_counter;
+ static int resets, menus, changes, dash_sounds, deny_sounds;
+ int Sound_PlayMenu(int value) { assert(value==3); ++deny_sounds; return 1; }
+ int Sound_PlayCommon(int value) { assert(value==0x22); ++dash_sounds; return 1; }
+@@ -22,7 +23,7 @@
+     fake_report.left_stick_x=fake_report.left_stick_y=128;
+     fake_report.right_stick_x=fake_report.right_stick_y=128;
+     drove_view=0; run_mode=0; run_unit=0.0f;
+-    dash_cancel(); dash_recovery=0; screen_fade.step=0; dash_sounds=deny_sounds=0;
++    dash_cancel(); dash_recovery=0; frame_counter=0; screen_fade.step=0; dash_sounds=deny_sounds=0;
+     memset(&player_state,0,sizeof player_state);
+     player_state.hp_now=100; player_state.max_weight=100;
+     player_state.power=20; player_state.power_gauge=5000;
+@@ -39,6 +40,69 @@
+     if(raw&PAD_CIRCLE)out|=PAD_CIRCLE;
+     if(raw&PAD_SQUARE)out|=PAD_SELECT;
+     return out;
++}
++/* Real Attack_HitPlayer body with mock downstream effects. This does not
++ * claim host structs have the EE layout; the original EE headers and
++ * relocation verifier are independently exercised at compile/build time. */
++typedef int s32;
++typedef struct { int flags; } Entity;
++typedef struct { int element_strengths[9]; } EntityParamsUnk240PartUnk00;
++typedef struct {
++    Entity *owner;
++    int player_hit_cooldown, landed_on_player, mp_damage, knockback, ailment_chances;
++    EntityParamsUnk240PartUnk00 strengths;
++} Unk1B1470Request;
++typedef struct { int is_magic_shot; } Unk1B1470Extra;
++#define ENTITY_FLAG_RAISE_ATTACK_WEIGHT 1
++#define ENTITY_FLAG_RAISE_RANGED_WEIGHT 2
++#define EQUIP_BOOT 1
++#define UNK1B1470_REQUEST_UNIT(r) ((r)->knockback)
++#define UNK1B1470_UNIT_KNOCKBACK 1
++static Entity entity_pool[1][2];
++static Entity *entity_pool_slots=entity_pool[0]+2;
++static int strength_calls, damage_calls, ailment_calls, knock_calls, tilt_calls, wear_calls, ladder_calls;
++static void Attack_GetEffectiveStrengths(EntityParamsUnk240PartUnk00 *a, Unk1B1470Request *r, Unk1B1470Extra *e) {(void)e; *a=r->strengths;}
++static int Attack_StrengthDamageToPlayer(int a,int b,int c) {(void)a;(void)b;(void)c;++strength_calls;return 1;}
++static void Player_TakeDamage(int n) {++damage_calls;player_state.hp_now-=n;}
++static void Attack_RollPlayerAilments(void *a) {(void)a;++ailment_calls;}
++static void Player_KnockBackFromHit(Unk1B1470Request *r,int n) {(void)r;(void)n;++knock_calls;}
++static void Player_TiltViewFromHit(int n) {(void)n;++tilt_calls;}
++static void Attack_WearArmorFromHit(int n,Unk1B1470Request *r) {(void)n;(void)r;++wear_calls;}
++static void Ladder_CancelApproach(void) {++ladder_calls;}
++#include "attack_hit_player.inc"
++static void hit_regression(void) {
++    Unk1B1470Request req; Unk1B1470Extra extra;
++    int t, h, shot, calls, hp;
++    setup(); player_state.mp_now=100;
++    memset(&req,0,sizeof req); memset(&extra,0,sizeof extra);
++    req.owner=entity_pool[0]; req.mp_damage=5; req.knockback=1;
++    fake_report.held=fake_report.pressed=pad_state.held=pad_state.pressed=PAD_L1;
++    h=KF4Analog_Held(pad_state.held);
++    calls=0;
++    for(t=0;t<7;++t) {
++        if(t) {++frame_counter; h=KF4Analog_Held(pad_state.held);}
++        assert(KF4Analog_Move(h,12,1.2f,1.2f,1));
++        KF4Analog_Apply(h,12,0.03f,0.03f);
++        for(shot=0;shot<2;++shot) {
++            extra.is_magic_shot=shot; req.landed_on_player=0;
++            Attack_HitPlayer(&req,&extra);
++            if(t>=4) ++calls;
++            assert(req.landed_on_player==(t>=4));
++            assert(strength_calls==9*calls && damage_calls==calls && ailment_calls==calls &&
++                knock_calls==calls && tilt_calls==calls && wear_calls==calls && ladder_calls==calls);
++            assert(player_state.hp_now==100-9*calls && player_state.mp_now==100-5*calls);
++        }
++        if(t==0) {
++            /* Direct non-attack damage never passes through this gate. */
++            hp=player_state.hp_now; Player_TakeDamage(3); assert(player_state.hp_now==hp-3);
++            player_state.hp_now=hp; --damage_calls;
++        }
++        fake_report.pressed=pad_state.pressed=0;
++    }
++    ++frame_counter; req.player_hit_cooldown=1; req.landed_on_player=0;
++    Attack_HitPlayer(&req,&extra); assert(!req.landed_on_player && damage_calls==calls);
++    assert(entity_pool[0]->flags==3); /* retail attacker bookkeeping retained */
++    puts("Dash hit handler: actual C body; no HP/MP, ailment, knockback, tilt, wear or ladder cancellation on evaded hits; normal hit effects restored OK");
+ }
+ int main(void) {
+     unsigned i; u16 h;
+@@ -458,6 +522,65 @@
+         KF4Dash_UpdatePowerGauge(2,10); assert(player_state.power_gauge==1234 && player_state.power_gauge_delay==7);
+         puts("Dash resource: 25957 cost cases, stock melee charging, ranged idle/shot reset, exact boundary, late veto, once-only payment, 12 recovery ticks, no queued retry OK");
+     }
++    {
++        int weight,power,expected,t,n,limit;
++        unsigned long cases=0;
++        /* Independent floating formula and exact integer floor at boundaries. */
++        setup();
++        for(limit=1;limit<=200;limit+=7) for(weight=0;weight<=limit;++weight)
++        for(power=0;power<=256;++power) {
++            double b=(power<20?0:power>100?80:power-20)/80.0;
++            player_state.max_weight=limit; player_state.weight=weight; player_state.power=power;
++            expected=(int)floor(2.0+2.0*(1.0-(double)weight/limit)+2.0*b+1e-9);
++            assert(dash_iframe_budget()==expected && expected>=2 && expected<=6); ++cases;
++        }
++        /* Stock vetoes even without dash. */
++        setup(); assert(KF4Dash_CanTakeHit(0)); assert(!KF4Dash_CanTakeHit(1));
++        player_state.hp_now=0; assert(!KF4Dash_CanTakeHit(0)); player_state.hp_now=100;
++        game_status.player_control=0; assert(!KF4Dash_CanTakeHit(0)); game_status.player_control=1;
++        game_status.update_hold_flags=1; assert(!KF4Dash_CanTakeHit(0)); game_status.update_hold_flags=0;
++        for(n=2;n<=6;++n) {
++            setup(); player_state.weight=n==2?100:n==3?50:0;
++            player_state.power=n==5?60:n==6?100:20;
++            assert(dash_iframe_budget()==n);
++            frame_counter=0xfffffffdU; /* exercises unsigned wrap */
++            fake_report.held=fake_report.pressed=pad_state.held=pad_state.pressed=PAD_L1;
++            h=KF4Analog_Held(pad_state.held); assert(KF4Dash_CanTakeHit(0));
++            for(t=0;t<7;++t) {
++                if(t) {
++                    ++frame_counter;
++                    assert(KF4Dash_CanTakeHit(0)); /* before player update */
++                    h=KF4Analog_Held(pad_state.held);
++                }
++                assert(KF4Analog_Move(h,12,1.2f,1.2f,1));
++                assert(KF4Dash_CanTakeHit(0)); /* before commit */
++                KF4Analog_Apply(h,12,0.03f,0.03f);
++                assert(dash_iframe_count==n);
++                assert(KF4Dash_CanTakeHit(0)==(t>=n));
++                assert(KF4Dash_CanTakeHit(0)==(t>=n)); /* repeated hit same tick */
++                pad_state.pressed=fake_report.pressed=0;
++                if(t==0) {
++                    player_state.power=100; player_state.weight=0; /* budget frozen */
++                    player_state.in_water=1; assert(KF4Dash_CanTakeHit(0)); player_state.in_water=0;
++                    player_state.underwater=1; assert(KF4Dash_CanTakeHit(0)); player_state.underwater=0;
++                    player_state.airborne=1; assert(KF4Dash_CanTakeHit(0)); player_state.airborne=0;
++                    game_status.paused=1; assert(KF4Dash_CanTakeHit(0)); game_status.paused=0;
++                }
++            }
++            ++frame_counter; assert(KF4Dash_CanTakeHit(0));
++            KF4Analog_Held(pad_state.held); assert(!dash_iframe_count && KF4Dash_CanTakeHit(0));
++        }
++        /* Cancellation before payment, and menu cancellation after payment. */
++        setup(); fake_report.held=fake_report.pressed=pad_state.held=pad_state.pressed=PAD_L1;
++        h=KF4Analog_Held(pad_state.held); KF4Analog_Move(h,12,1.2f,1.2f,0);
++        KF4Analog_Apply(h,12,0.03f,0.03f); assert(KF4Dash_CanTakeHit(0));
++        h=KF4Analog_Held(pad_state.held); KF4Analog_Move(h,12,1.2f,1.2f,1);
++        KF4Analog_Apply(h,12,0.03f,0.03f); assert(!KF4Dash_CanTakeHit(0));
++        game_status.bit2=1; KF4Dash_OpenRequestedMenu(); game_status.bit2=0;
++        assert(KF4Dash_CanTakeHit(0) && !dash_iframe_count && dash_recovery==12);
++        printf("Dash I-frames: %lu budget cases, 2..6 protected ticks, pre-commit/skipped tick/wrap, repeated hits, cancellation and stock vetoes OK\n",cases);
++    }
++    hit_regression();
+     puts("Mapping core: 65536 button masks + analog/remap isolation OK");
+     return 0;
+ }
+--- a/tools/test_movement_v1.py
++++ b/tools/test_movement_v1.py
+@@ -17,7 +17,7 @@
+     (p/'map/map.h').write_text('void MapChange_RunToEnd(void);\n')
+     (p/'sound/sound_game.h').write_text('int Sound_PlayCommon(int value); int Sound_PlayMenu(int value);\n')
+     (p/'player/player_update.h').write_text('void Player_ResetForNewGame(void);\n')
+-    (p/'common.h').write_text('#include <stddef.h>\ntypedef unsigned char u8; typedef unsigned short u16; typedef float f32;\n')
++    (p/'common.h').write_text('#include <stddef.h>\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef float f32;\n')
+     # Reuse definitions from the actual pad.h, not a separately maintained mask list.
+     hdr=(ROOT/'src/game/input/pad.h').read_text()
+     start=hdr.index('#define PAD_MODE_DIGITAL'); end=hdr.index('} PadReport;')+len('} PadReport;')
+@@ -28,7 +28,7 @@
+            turn_left_button, turn_right_button, look_down_button, look_up_button,
+            attack_button, magic_button, action_button, menu_button, shortcut_button;
+ ''')
+-    (p/'player/player.h').write_text('''typedef struct { f32 walk_speed, strafe_speed, turn_speed, look_speed; int levelling,running,ladder,death_timer,timed_flags[6],airborne,hp_now,max_weight,weight,movement_halved,landing_slow_timer,item_action_step,equipment[8],ancient_set,in_water,underwater,power,magic,power_gauge,power_gauge_delay; f32 aim_speed; struct { f32 y; } rotation; } PlayerState;
++    (p/'player/player.h').write_text('''typedef struct { f32 walk_speed, strafe_speed, turn_speed, look_speed; int levelling,running,ladder,death_timer,timed_flags[6],airborne,hp_now,max_weight,weight,movement_halved,landing_slow_timer,item_action_step,equipment[8],ancient_set,in_water,underwater,power,magic,power_gauge,power_gauge_delay,mp_now; struct { int values[9]; } defence_stats; f32 aim_speed; struct { f32 y; } rotation; } PlayerState;
+ typedef struct { u16 player_power, player_magic, strength_gauge; } PlayerShot;
+ extern PlayerState player_state;
+ #define PLAYER_IS_VIEW_LEVELLING(p) ((p)->levelling)
+@@ -45,6 +45,12 @@
+ ''')
+     shutil.copyfile(ROOT/'src/mod/analog.c', p/'analog.c')
+     shutil.copyfile(ROOT/'tools/movement_v1/test_input.c', p/'test_input.c')
++    # Extract the actual hit handler, preserving its statements; only its
++    # surrounding game types and downstream effects are mocked on the host.
++    attack=(ROOT/'src/game/player/attack.c').read_text()
++    start=attack.index('void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {')
++    end=attack.index('\n}',start)+2
++    (p/'attack_hit_player.inc').write_text(attack[start:end]+'\n')
+     subprocess.run([os.environ.get('CC','cc'), '-std=c99','-Wall','-Wextra','-Werror','-I'+str(p),str(p/'test_input.c'),'-lm','-o',str(p/'test')],check=True)
+     subprocess.run([str(p/'test')],check=True)
+ 

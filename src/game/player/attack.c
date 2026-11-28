@@ -16,6 +16,8 @@
 #include "sound/sound_game.h"
 #include <stdlib.h>
 
+extern int KF4Dash_CanTakeHit(int cooldown);
+
 #define IS_PLAYER(owner) ((owner) == (Entity *)&player_state)
 #define HIT_STRENGTH_LIGHT_MAX_PERCENT 33.3334f
 #define LARGER(first, second) ((first) < (second) ? (second) : (first))
@@ -694,17 +696,8 @@ void Attack_HitPlayer(Unk1B1470Request *request, Unk1B1470Extra *extra) {
             owner->flags |= ENTITY_FLAG_RAISE_RANGED_WEIGHT;
         }
     }
-    if (player_state.hp_now == 0) {
-        return;
-    }
-    if (game_status.player_control == 0) {
-        return;
-    }
-    if (game_status.update_hold_flags & 1) {
-        return;
-    }
     blocked = request->player_hit_cooldown;
-    if (blocked != 0) {
+    if (!KF4Dash_CanTakeHit(blocked)) {
         return;
     }
     percent = 100;

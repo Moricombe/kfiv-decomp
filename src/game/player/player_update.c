@@ -30,6 +30,8 @@ extern u16 KF4Analog_Pressed(u16 pressed);
 extern u16 KF4Analog_LadderHeld(u16 held);
 extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look);
 extern void KF4Slots_MoveRamp(u16 buttons, f32 top_speed, f32 speed_gain, f32 speed_loss);
+extern void KF4Dash_UpdatePowerGauge(int handler, int weapon_weight);
+extern void KF4Dash_BeginRangedShot(PlayerShot *shot);
 
 static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
 static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
@@ -861,9 +863,7 @@ void Player_FireProjectile(u16 held, u16 pressed) {
         item_shot = Shot_Alloc();
         item_shot->is_magic_shot = 0;
         item_shot->magic_id = def->second_magic_id;
-        item_shot->player_power = player_state.power;
-        item_shot->player_magic = player_state.magic;
-        item_shot->strength_gauge = player_state.power_gauge;
+        KF4Dash_BeginRangedShot(item_shot);
         Attack_LaunchMagicEffect(def->second_magic_id, item_shot, weapon_tip_position, weapon_tip_angles, &player_state);
     }
 }
@@ -1670,33 +1670,7 @@ void Player_UpdateStatus(void) {
         player_state.mp_now = 0;
     }
 
-    if (player_state.death_timer == 0 && player_state.item_action_step == PLAYER_ITEM_ACTION_IDLE) {
-        if (PLAYER_IS_RUNNING(&player_state)) {
-            player_state.power_gauge -= 83;
-            if (player_state.power_gauge < 0) {
-                player_state.power_gauge = 0;
-            }
-        } else if (item_def->action_handler_index < 2) {
-            if (player_state.power_gauge_delay <= 0) {
-                if (player_state.power_gauge < GAUGE_FULL) {
-                    s32 rate = player_state.power;
-
-                    if (rate < 20) {
-                        rate = 20;
-                    }
-                    player_state.power_gauge += rate * 42 / (definition->weight_tenths_of_kilogram + 1);
-                    if (player_state.power_gauge > GAUGE_FULL) {
-                        player_state.power_gauge = GAUGE_FULL;
-                    }
-                }
-            }
-            if (player_state.power_gauge_delay > 0) {
-                player_state.power_gauge_delay--;
-            }
-        } else {
-            player_state.power_gauge = 0;
-        }
-    }
+    KF4Dash_UpdatePowerGauge(item_def->action_handler_index, definition->weight_tenths_of_kilogram);
     if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
         if (PLAYER_IS_RUNNING(&player_state)) {
             player_state.magic_gauge -= 83;

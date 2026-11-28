@@ -74,7 +74,7 @@ static const char *const choice_names[CHOICE_COUNT] = {
     "L1", "L2", "R1", "R2", "Cross", "Square", "Triangle", "Circle", "Select", "L3", "R3"
 };
 static const char *const action_names[ACTION_COUNT] = {
-    "Attack", "Magic", "Run", "Interact", "Item use", "Inventory"
+    "Attack", "Magic", "Dash", "Interact", "Item use", "Inventory"
 };
 static u16 staged[ACTION_COUNT];
 static int repaired;
@@ -339,8 +339,13 @@ int KF4KeyConfig_Frame(void) {
     line(ROW_X,row_y(rows-1),"Restore defaults",alpha,0);
     if(!valid(staged)) line(ROW_X,164,"Duplicate buttons - resolve before apply",alpha,2);
     else if(repaired) line(ROW_X,164,"Old or invalid layout - defaults loaded",alpha,1);
-    else if(tab==TAB_ANALOG) line(ROW_X,164,"Session only   Marker = default",alpha,0);
-    else line(ROW_X,164,"START: Pause   D-pad: reserved",alpha,0);
+    else if(tab==TAB_ANALOG) line(ROW_X,164,"Marker = default",alpha,0);
+    else {
+        int i;
+        for(i=0;i<ACTION_COUNT;++i) if(staged[i]==PAD_L3) break;
+        if(i<ACTION_COUNT) line(ROW_X,164,"L3 assigned - Run Mode disabled",alpha,2);
+        else line(ROW_X,164,"L3: Run Mode   START: Pause",alpha,0);
+    }
     footer(alpha);
     MenuText_SetColor(menu_draw_color);
     Menu_SetBlendMode(0);

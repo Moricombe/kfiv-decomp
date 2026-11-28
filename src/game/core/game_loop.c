@@ -71,10 +71,14 @@
 #define CAMERA_PROJECTION_OFFSCREEN 1
 
 
+extern void KF4Run_ResetPlayer(void);
+extern void KF4Dash_OpenRequestedMenu(void);
+extern void KF4Dash_MapChange(void);
+
 /* Resets every game system for a new session; a loaded save is then applied on top. */
 void GameLoop_ResetSystems(int arg) {
     Game_ResetProgress();
-    Player_ResetForNewGame();
+    KF4Run_ResetPlayer();
     Ini_Load(arg);
     Game_NormalizeStartState();
     Player_RecomputeStats();
@@ -183,8 +187,8 @@ void GameLoop_Run(int arg) {
         }
         MapItem_UpdatePickup();
         Map_RunFreeCamera();
-        GameLoop_OpenRequestedMenu();
-        MapChange_RunToEnd();
+        KF4Dash_OpenRequestedMenu();
+        KF4Dash_MapChange();
         GameLoop_UpdatePause();
     }
     game_dbuff_clear_color[0] = 0xC000L << 17;

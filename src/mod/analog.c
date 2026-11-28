@@ -12,12 +12,25 @@ typedef float f32;
 #include "common.h"
 #include "input/pad.h"
 #include "player/player.h"
+#include "player/player_update.h"
+#include "core/game.h"
+#include "gfx/screen.h"
+#include "map/map.h"
+#include "sound/sound_game.h"
 #include <math.h>
 #endif
 
 #define CURVE_STEPS 256
 #define DROVE_TURN 1
 #define DROVE_LOOK 2
+#define RUN_THRESHOLD 0.99f
+#define DASH_TICKS 7
+#define DASH_RECOVERY_TICKS 12
+#define DASH_GAUGE_FULL 5000
+#define DASH_SPEED_SCALE 3.25f
+/* Six full ticks and a shorter last step: 6*3.25+1.5 = 21,
+ * exactly 70% of the old nominal distance (12*2.5). */
+#define DASH_LAST_SPEED_SCALE 1.5f
 
 typedef struct { f32 x, y; } AnalogStick;
 
@@ -653,12 +666,169 @@ static f32 view_speed(f32 stick, f32 top, f32 original, u16 mask, u16 allowed,
 /* Only this module owns the shaped sticks. Menus continue reading retail PadState. */
 static AnalogStick left, right;
 static u16 physical_held, physical_pressed, stick_bits;
-static u8 active, drove_view;
+static u8 active, drove_view, run_mode;
+static f32 run_unit;
+/* Dash owns no heap memory. Only its input direction and duration are new;
+ * position integration, substeps and all collision checks stay in Player_Move. */
+static AnalogStick dash_dir;
+static f32 dash_yaw;
+static u8 dash_ticks, dash_ready, dash_moved, dash_recovery;
+static u8 dash_iframe_count;
+static u32 dash_iframe_frame;
+extern u32 frame_counter;
+
+/* Seven movement ticks: protect the first 2..6, never the final tick.
+ * Weight and effective Physical are sampled only when the paid dash starts.
+ * Integer floor of 2 + 2*(1-load) + 2*clamp((power-20)/80,0,1).
+ * Retail max_weight is derived from Physical; s32 products fit its range. */
+static int dash_iframe_budget(void) {
+    int weight = player_state.weight;
+    int limit = player_state.max_weight;
+    int power = player_state.power;
+    if (limit <= 0 || weight > limit) return 0;
+    if (weight < 0) weight = 0;
+    if (power < 20) power = 20;
+    if (power > 100) power = 100;
+    return 2 + (160 * (limit - weight) + 2 * (power - 20) * limit) / (80 * limit);
+}
+
+/* Weight is the sum of at most nine u16 item weights in retail, so
+ * multiplication by 1800 fits s32 even at the maximum valid item weights.
+ * Use integer truncation; the bonus reaches its cap at Physical 100. */
+static int dash_cost(void) {
+    int weight = player_state.weight;
+    int limit = player_state.max_weight;
+    int power = player_state.power;
+    if (limit <= 0 || weight > limit) return DASH_GAUGE_FULL + 1;
+    if (weight < 0) weight = 0;
+    if (power < 20) power = 20;
+    if (power > 100) power = 100;
+    return 1200 + 1800 * weight / limit - 5 * (power - 20);
+}
+
+/* Replaces the original physical-gauge block in Player_UpdateStatus.
+ * Melee charging/drain and its attack delay are retained. Handler 2
+ * (ranged weapons) now shares the same gauge while idle; a real shot
+ * resets it below so that the bow still starts drawing from zero.
+ * During Dash/recovery, no passive power regeneration; ordinary running
+ * still drains its original 83 units. Recovery is independent of weapon
+ * swaps and remains through menus/map cancellation. No new HUD gauge. */
+void KF4Dash_UpdatePowerGauge(int handler, int weapon_weight) {
+    int recovering = dash_recovery != 0;
+    int rate;
+    if (!dash_ticks && dash_recovery) --dash_recovery;
+    if (player_state.death_timer != 0 ||
+        player_state.item_action_step != PLAYER_ITEM_ACTION_IDLE) return;
+    if (PLAYER_IS_RUNNING(&player_state)) {
+        player_state.power_gauge -= 83;
+        if (player_state.power_gauge < 0) player_state.power_gauge = 0;
+    } else if (handler <= 2) {
+        if (!dash_ticks && !recovering && player_state.power_gauge_delay <= 0 &&
+            player_state.power_gauge < DASH_GAUGE_FULL) {
+            rate = player_state.power;
+            if (rate < 20) rate = 20;
+            player_state.power_gauge += rate * 42 / (weapon_weight + 1);
+            if (player_state.power_gauge > DASH_GAUGE_FULL)
+                player_state.power_gauge = DASH_GAUGE_FULL;
+        }
+        if (player_state.power_gauge_delay > 0) --player_state.power_gauge_delay;
+    } else {
+        player_state.power_gauge = 0;
+    }
+}
+
+/* Called only after the original ranged-attack input/ammo/water gate.
+ * Copy the original shot stats but never use the idle Dash reserve as
+ * initial arrow strength. Player_DrawBow's charge loop stays untouched. */
+void KF4Dash_BeginRangedShot(PlayerShot *shot) {
+    shot->player_power = player_state.power;
+    shot->player_magic = player_state.magic;
+    player_state.power_gauge = 0;
+    shot->strength_gauge = 0;
+}
+
+static void dash_cancel(void) {
+    if (dash_moved) {
+        player_state.walk_speed = player_state.strafe_speed = 0.0f;
+    }
+    dash_ticks = dash_ready = dash_moved = 0;
+    dash_iframe_count = 0;
+}
+
+/* Menu/map entry points can run synchronously without a Player_Update.
+ * Clear a dash before entering either, without changing retail behavior. */
+void KF4Dash_OpenRequestedMenu(void) {
+    if (game_status.bit2 || game_status.bit3 || game_status.bit4 ||
+        game_status.save_requested || game_status.bit8 || game_status.bit14)
+        dash_cancel();
+    GameLoop_OpenRequestedMenu();
+}
+void KF4Dash_MapChange(void) {
+    /* screen_fade.step == 0 is the retail SCREEN_FADE_STEP_IDLE. */
+    if (screen_fade.step != 0) dash_cancel();
+    MapChange_RunToEnd();
+}
+
+/* Session-only toggle. Reset once when the retail game resets its systems
+ * (new game or load); no save-format change and no heap allocation. */
+void KF4Run_ResetPlayer(void) {
+    run_mode = 0;
+    run_unit = 0.0f;
+    dash_cancel();
+    dash_recovery = 0;
+    Player_ResetForNewGame();
+}
+
+/* L3 is temporarily fixed for this isolated phase. A previously saved L3
+ * action is never stolen or fired simultaneously with the run toggle. */
+static int run_button_free(void) {
+    return !((attack_button | magic_button | step_left_button | action_button |
+              shortcut_button | menu_button) & PAD_L3);
+}
+static int run_input_allowed(void) {
+    return game_status.player_control != 0 && game_status.movement_input_enabled != 0 &&
+        !(game_status.update_hold_flags & 1) && !game_status.paused && !game_status.bit12 &&
+        !game_status.bit2 && !game_status.bit3 && !game_status.bit4 && !game_status.save_requested &&
+        !game_status.bit6 && game_status.item_use_cooldown <= 0 &&
+        player_state.death_timer == 0 && (u16)player_state.timed_flags[1] == 0 &&
+        !PLAYER_IS_ON_LADDER(&player_state);
+}
+
+/* Unlike running, this first movement-only prototype requires a grounded,
+ * idle player. Airborne is sampled before Player_Update temporarily sets it
+ * for the floor search. Other vetoes are checked again at the movement ramp. */
+static int dash_allowed(void) {
+    return run_input_allowed() && !game_status.player_run_disabled &&
+        !game_status.bit8 && !game_status.bit14 && !game_status.bit9 &&
+        !PLAYER_IS_IN_WATER(&player_state) && !PLAYER_IS_UNDERWATER(&player_state) &&
+        player_state.hp_now > 0 && player_state.max_weight > 0 &&
+        player_state.weight <= player_state.max_weight &&
+        (u16)player_state.timed_flags[4] == 0 && !player_state.movement_halved &&
+        !player_state.landing_slow_timer && player_state.aim_speed <= 0.0f &&
+        player_state.item_action_step == PLAYER_ITEM_ACTION_IDLE &&
+        !(player_state.equipment[EQUIP_SHIELD] == ITEM_WORN_INDEX(ITEM_ANCIENT_SHIELD) &&
+          !PLAYER_WEARS_ANCIENT_SET(&player_state)) &&
+        screen_fade.step == 0;
+}
+
+/* Preserve all retail hit vetoes. An attack is evaded only after a paid
+ * movement tick has actually been applied in this game-loop frame. Script
+ * updates before Player_Update, paused/skipped updates, recovery and late
+ * cancellation cannot inherit the previous frame's protection. */
+int KF4Dash_CanTakeHit(int cooldown) {
+    if (player_state.hp_now == 0 || game_status.player_control == 0 ||
+        (game_status.update_hold_flags & 1) || cooldown != 0) return 0;
+    if (dash_moved && dash_iframe_count &&
+        dash_iframe_frame == frame_counter &&
+        dash_ticks >= DASH_TICKS - dash_iframe_count &&
+        dash_allowed() && !PLAYER_IS_AIRBORNE(&player_state)) return 0;
+    return 1;
+}
 
 /* Translate physical bindings into a private, fixed gameplay action word.
  * Movement and camera directions are exclusively synthesized from the sticks.
- * step_left_button is temporary saved storage for Run; UI relabeling follows.
- * PAD_L3 in the private word means Run, not the physical L3 button. */
+ * step_left_button is handled separately as a physical Dash edge.
+ * PAD_L3 in the private held word means a run request, never a physical edge. */
 static u16 map_actions(u16 raw) {
     u16 out = 0;
     if (raw & attack_button) out |= PAD_SQUARE;
@@ -666,23 +836,29 @@ static u16 map_actions(u16 raw) {
     if (raw & action_button) out |= PAD_CROSS;
     if (raw & menu_button) out |= PAD_CIRCLE;
     if (raw & shortcut_button) out |= PAD_SELECT;
-    if (raw & step_left_button) out |= PAD_L3;
     return out;
 }
 
 u16 KF4Analog_Held(u16 held) {
     PadReport *report;
+    f32 m;
+    u16 edge;
     active = 0;
+    dash_ready = 0;
+    if (!dash_ticks && dash_moved) dash_cancel();
+    run_unit = 0.0f;
     stick_bits = 0;
     physical_held = 0;
     physical_pressed = 0;
     if (pad_state.type == PAD_MODE_NONE) {
         drove_view = 0;
+        dash_cancel();
         return 0;
     }
     report = Pad_GetReport(0, 0);
     if (report == NULL || report->status != 0 || (report->type_and_length & 15) < 1) {
         drove_view = 0;
+        dash_cancel();
         return 0;
     }
     physical_held = map_actions(held & report->held);
@@ -691,6 +867,7 @@ u16 KF4Analog_Held(u16 held) {
     if ((pad_state.type != PAD_MODE_ANALOG && pad_state.type != PAD_MODE_PRESSURE) ||
         (report->type_and_length & 15) < 3) {
         drove_view = 0;
+        dash_cancel();
         return held;
     }
     active = 1;
@@ -700,6 +877,42 @@ u16 KF4Analog_Held(u16 held) {
                  axis_bits(left.x, PAD_L1, PAD_R1) |
                  axis_bits(right.x, PAD_LEFT, PAD_RIGHT) |
                  axis_bits(right.y, PAD_L2, PAD_R2);
+    edge = pad_state.pressed & report->pressed;
+    if ((dash_ticks || (edge & step_left_button)) &&
+        (!dash_allowed() || PLAYER_IS_AIRBORNE(&player_state) ||
+         ((pad_state.held | edge) & PAD_START) || (physical_pressed &
+            (PAD_SQUARE | PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE | PAD_SELECT)))) {
+        dash_cancel();
+    } else if (!dash_ticks && !dash_recovery && (edge & step_left_button)) {
+        if (player_state.power_gauge < dash_cost()) {
+            Sound_PlayMenu(3);
+        } else {
+            m = sqrtf(left.x*left.x + left.y*left.y);
+            if (m > 0.0f) {
+                dash_dir.x = left.x / m;
+                dash_dir.y = -left.y / m;
+            } else {
+                dash_dir.x = 0.0f;
+                dash_dir.y = -1.0f;
+            }
+            dash_yaw = player_state.rotation.y;
+            dash_ticks = DASH_TICKS;
+        }
+    }
+    if (!run_button_free()) {
+        run_mode = 0;
+    } else if (run_input_allowed()) {
+        /* Pad edges are physical; synthetic stick bits cannot toggle. */
+        if ((pad_state.pressed & report->pressed & PAD_L3) &&
+            !(pad_state.pressed & PAD_START) && !(physical_pressed & PAD_CIRCLE)) {
+            run_mode = !run_mode;
+        }
+        if (run_mode) {
+            run_unit = sqrtf(left.x*left.x + left.y*left.y);
+            if (run_unit > 1.0f) run_unit = 1.0f;
+            if (run_unit >= RUN_THRESHOLD && !dash_ticks) held |= PAD_L3;
+        }
+    }
     return held | stick_bits;
 }
 
@@ -729,11 +942,32 @@ u16 KF4Analog_LadderHeld(u16 held) {
  * paths and environmental speed_loss (also used for floor push) untouched. */
 int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed) {
     AnalogStick current, target, next;
-    if (!active || !allowed) return 0;
+    if (!active || !allowed) {
+        dash_cancel();
+        return 0;
+    }
+    if (dash_ticks) {
+        if (top_speed > 0.0f && dash_allowed()) {
+            /* Player_RecomputeStats ran after Held; revalidate the final
+             * cost against the current equipment and effective Physical. */
+            if (dash_ticks != DASH_TICKS || player_state.power_gauge >= dash_cost()) {
+                dash_ready = 1;
+                return 1; /* KF4Analog_Apply sets the final velocity after camera input. */
+            }
+            Sound_PlayMenu(3);
+        }
+        dash_cancel();
+    }
     target.x = target.y = 0.0f;
     if (top_speed <= 0.0f) {
         player_state.walk_speed = player_state.strafe_speed = 0.0f;
         return 1;
+    }
+    /* Retail has already applied its 1.6x run multiplier. Blend from
+     * 0.99x walk speed at the threshold to 1.6x at full radial input.
+     * When retail rejects running, leave the original walking cap alone. */
+    if (PLAYER_IS_RUNNING(&player_state) && run_unit >= RUN_THRESHOLD) {
+        top_speed *= (run_unit + 0.6f*(run_unit-RUN_THRESHOLD)/(1.0f-RUN_THRESHOLD)) / (1.6f*run_unit);
     }
     current = movement_decode(player_state.strafe_speed, player_state.walk_speed);
     if (axis_bits(left.x,PAD_L1,PAD_R1) & buttons) target.x = left.x*top_speed;
@@ -754,7 +988,8 @@ int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed) 
 /* Camera path is unchanged; called BEFORE integration and collisions. */
 void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look) {
     u16 driven;
-    (void)top_speed;
+    f32 delta_yaw, c, sn, speed;
+    AnalogStick v;
     if (!active) return;
     player_state.turn_speed = view_speed(right.x, top_turn * ((f32)settings[SET_X_SPEED] / 100.0f), player_state.turn_speed,
         PAD_LEFT | PAD_RIGHT, buttons, DROVE_TURN, &drove_view);
@@ -765,6 +1000,32 @@ void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look) {
         driven = buttons;
         player_state.look_speed = view_speed(-right.y, top_look * ((f32)settings[SET_Y_SPEED] / 100.0f), player_state.look_speed,
             PAD_R2 | PAD_L2, driven, DROVE_LOOK, &drove_view);
+    }
+    if (dash_ready && dash_ticks) {
+        /* Player_Move integrates heading after this call. Convert the locked
+         * initial local direction back to the new local axes, including this
+         * tick's turn. Retail's diagonal scaling then applies normally. */
+        delta_yaw = dash_yaw - (player_state.rotation.y + player_state.turn_speed);
+        c = cosf(delta_yaw);
+        sn = sinf(delta_yaw);
+        speed = top_speed * (dash_ticks == 1 ? DASH_LAST_SPEED_SCALE : DASH_SPEED_SCALE);
+        v.x = speed * (c*dash_dir.x + sn*dash_dir.y);
+        v.y = speed * (c*dash_dir.y - sn*dash_dir.x);
+        v = movement_encode(v);
+        player_state.strafe_speed = v.x;
+        player_state.walk_speed = v.y;
+        /* Play the retail dry landing sound only on the first committed
+         * movement tick, after all input and movement vetoes. */
+        if (dash_ticks == DASH_TICKS) {
+            player_state.power_gauge -= dash_cost();
+            dash_recovery = DASH_RECOVERY_TICKS;
+            dash_iframe_count = (u8)dash_iframe_budget();
+            Sound_PlayCommon(0x22);
+        }
+        dash_ready = 0;
+        dash_moved = 1;
+        --dash_ticks;
+        dash_iframe_frame = frame_counter;
     }
 }
 #endif
