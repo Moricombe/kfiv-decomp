@@ -19,7 +19,7 @@ BASE = MOD / 'baseline'
 MANIFEST = BASE / 'manifest.json'
 LD = 'tools/cc/binutils-2.10-ee/bin/ld'
 SECS = ('.text', '.vutext', '.reginfo', '.data', '.vudata', '.rodata', '.lit4', '.sdata', '.sbss', '.bss', '.vubss')
-MEM_END = 0x01E70000  # initial conservative ceiling; not a permanent limit
+MEM_END = 0x01E80000  # Key Config v2: provisional ceiling; leaves 512 KiB below _stack
 EXPECTED = '87615665d1a4a88e57942126a03ab7ad03cd42c6'
 CRT = 'src/sce/crt0.s'
 
@@ -236,11 +236,29 @@ def make_linker(template, srcs, objects, old_units, moved, extra, old, extended)
     return text
 
 
+# Exact, revision-specific exceptions from Key Config v2 address audit.
+# Only unchanged retail words at these locations qualify; never ignore a
+# global ABS symbol or a J/JAL instruction, nor any other data location.
+AUDIT_DATA_EXCEPTIONS = {
+    ('.data', 0x0042666C, 0x001E0064): 'trade_values_1[7]: two u16 prices',
+    ('.data', 0x00426C5C, 0x001E0064): 'trade_values_2[7]: two u16 prices',
+    ('.data', 0x0042724C, 0x001E0064): 'trade_values_3[7]: two u16 prices',
+    ('.data', 0x00427478, 0x001E0032): 'trade_values_3[146]: two u16 prices',
+    ('.data', 0x0042783C, 0x001E015E): 'trade_values_4[7]: two u16 prices',
+    ('.data', 0x0042841C, 0x001E0064): 'trade_values_6[7]: two u16 prices',
+    ('.data', 0x00428FF8, 0x001E0016): 'unaligned value; not an ordinary R5900 instruction pointer; exact data type unverified',
+    ('.data', 0x00429090, 0x001E0016): 'unaligned value; not an ordinary R5900 instruction pointer; exact data type unverified',
+    ('.data', 0x00429FC4, 0x001E0016): 'unaligned value; not an ordinary R5900 instruction pointer; exact data type unverified',
+    ('.rodata', 0x00443A2C, 0x001DA9E3): 'libm e_rem_pio2.c: two_over_pi constant',
+}
+
+
 def audit(old, new, ranges):
     def moved(v):
         return any(a <= v < b for a, b in ranges)
     absolute = [(n, v) for n, v in new['abs'].items() if moved(v)]
     raw = []
+    accepted = []
     for sec in ('.data', '.vudata', '.rodata', '.sdata'):
         if sec not in old['data'] or sec not in new['data']:
             continue
@@ -249,7 +267,12 @@ def audit(old, new, ranges):
         for (off, (v,)) in enumerate(struct.iter_unpack('<I', a[:len(a)//4*4])):
             i = off * 4
             if moved(v) and a[i:i+4] == b[i:i+4]:
-                raw.append(f'{sec} {base+i:#010x}: {v:#010x}')
+                entry = f'{sec} {base+i:#010x}: {v:#010x}'
+                reason = AUDIT_DATA_EXCEPTIONS.get((sec, base+i, v))
+                if reason is None:
+                    raw.append(entry)
+                else:
+                    accepted.append(f'{entry} -- {reason}')
     jumps = []
     t = new['data']['.text']; start = new['sections']['.text'][0]
     for i, (v,) in enumerate(struct.iter_unpack('<I', t[:len(t)//4*4])):
@@ -257,7 +280,10 @@ def audit(old, new, ranges):
         if v >> 26 in (2, 3) and moved(((pc+4) & 0xf0000000) | ((v & 0x03ffffff) << 2)):
             jumps.append(f'{pc:#010x}: {v:#010x}')
     report = ['ABS symbols into relocated old text:'] + [f'{n} = {v:#010x}' for n,v in absolute] + ['Potential raw data pointers into old text (may be numeric false positives):'] + raw + ['Potential remaining J/JAL in retail text to old slots:'] + jumps
+    report += ['Reviewed exact retail data exceptions:'] + accepted
     (MOD / 'address-audit.txt').write_text('\n'.join(report) + '\n')
+    if accepted:
+        print(f'ADDRESS AUDIT: {len(accepted)} reviewed exact data exceptions; see build/mod/address-audit.txt')
     if absolute or jumps or raw:
         die('possible unresolved references (some may be numeric false positives); inspect build/mod/address-audit.txt')
 

@@ -26,6 +26,7 @@
 
 /* Native analog module: same EE compiler/ABI as the game. */
 extern u16 KF4Analog_Held(u16 held);
+extern u16 KF4Analog_Pressed(u16 pressed);
 extern u16 KF4Analog_LadderHeld(u16 held);
 extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look);
 
@@ -204,7 +205,7 @@ void Player_Update(void) {
         Player_StopWalking();
     }
     held = KF4Analog_Held(pad_state.held);
-    pressed = pad_state.pressed;
+    pressed = KF4Analog_Pressed(pad_state.pressed);
     player_previous = player_state;
 
     PLAYER_STATUS(&player_state)->running = FALSE;
@@ -237,23 +238,23 @@ void Player_Update(void) {
         held = 0;
     }
     if (game_status.movement_input_enabled == 0) {
-        held &= ~(forward_button | back_button | step_right_button | step_left_button);
-        pressed &= ~(forward_button | back_button | step_right_button | step_left_button);
+        held &= ~(PAD_UP | PAD_DOWN | PAD_R1 | PAD_L1);
+        pressed &= ~(PAD_UP | PAD_DOWN | PAD_R1 | PAD_L1);
     }
     if ((u16)player_state.timed_flags[1] != 0) {
-        mask = ~(attack_button | (forward_button | back_button | step_right_button | step_left_button | turn_right_button | turn_left_button |
-                               look_down_button | look_up_button) | magic_button);
+        mask = ~(PAD_SQUARE | (PAD_UP | PAD_DOWN | PAD_R1 | PAD_L1 | PAD_RIGHT | PAD_LEFT |
+                               PAD_L2 | PAD_R2) | PAD_TRIANGLE);
         held &= mask;
         pressed &= mask;
     }
     if (game_status.bit6 || game_status.item_use_cooldown > 0) {
-        held &= ~(magic_button | action_button | menu_button | shortcut_button);
-        pressed &= ~(magic_button | action_button | menu_button | shortcut_button);
+        held &= ~(PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE | PAD_SELECT | PAD_L3);
+        pressed &= ~(PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE | PAD_SELECT);
     }
 
     /* the magic button: an event magic is handed to the game, any other is cast when it is charged and paid for */
-    if (!((attack_button | magic_button | action_button | menu_button) & pressed)) {
-        if ((shortcut_button & pressed) && player_state.shortcut != 0 && player_state.death_timer == 0 &&
+    if (!((PAD_SQUARE | PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE) & pressed)) {
+        if ((PAD_SELECT & pressed) && player_state.shortcut != 0 && player_state.death_timer == 0 &&
             !(game_status.bit2 || game_status.bit3 || game_status.bit4)) {
             switch (player_state.shortcut_type) {
             case SHORTCUT_TYPE_NONE:
@@ -273,7 +274,7 @@ void Player_Update(void) {
         }
     }
     game_status.using_faced_object = FALSE;
-    if (action_button & pressed) {
+    if (PAD_CROSS & pressed) {
         game_status.using_faced_object = TRUE;
         if (game_status.bit6 || player_state.death_timer != 0) {
             game_status.using_faced_object = FALSE;
@@ -281,9 +282,9 @@ void Player_Update(void) {
     }
 
     /* running: the run button with forward or back, or with one of the two steps to the side */
-    if ((action_button & held) &&
-        (((forward_button | back_button) & held) || ((step_left_button & held) && !(step_right_button & held)) ||
-         (!(step_left_button & held) && (step_right_button & held)))) {
+    if ((PAD_L3 & held) &&
+        (((PAD_UP | PAD_DOWN) & held) || ((PAD_L1 & held) && !(PAD_R1 & held)) ||
+         (!(PAD_L1 & held) && (PAD_R1 & held)))) {
         PLAYER_STATUS(&player_state)->running = TRUE;
         if (game_status.player_run_disabled != 0) {
             PLAYER_STATUS(&player_state)->running = FALSE;
@@ -305,7 +306,7 @@ void Player_Update(void) {
     } else {
         PLAYER_STATUS(&player_state)->running = FALSE;
     }
-    if ((menu_button & pressed) && !(action_button & pressed)) {
+    if ((PAD_CIRCLE & pressed) && !(PAD_CROSS & pressed)) {
         game_status.bit2 = TRUE;
     }
 
@@ -682,10 +683,10 @@ void Player_UpdateActions(u16 held, u16 pressed) {
     }
     item_action_handlers[def->action_handler_index](held, pressed);
     if (player_state.item_action_step == PLAYER_ITEM_ACTION_IDLE || (player_state.magic2_asked == 0 && player_state.magic1_asked == 0)) {
-        if (magic_button & pressed) {
+        if (PAD_TRIANGLE & pressed) {
             Player_CastMagic(player_state.equipped_magic);
         }
-        if (magic_button & held) {
+        if (PAD_TRIANGLE & held) {
             Player_HoldMagic(player_state.equipped_magic);
         }
     }
@@ -711,14 +712,14 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
             if (player_state.magic1_window != 0) {
                 player_state.magic1_window--;
             }
-            if (action_button & pressed) {
+            if (PAD_CROSS & pressed) {
                 player_state.magic1_window = 15;
             }
         } else {
             player_state.magic1_window = 0;
         }
         player_state.magic2_armed = level >= 2 && def->second_magic_id != 0 && def->second_magic_id != 0xFFFF;
-        if (attack_button & pressed) {
+        if (PAD_SQUARE & pressed) {
             shot = &player_state.swing_shot;
             memset(shot, 0, sizeof(PlayerShot));
             shot->is_magic_shot = 0;
@@ -792,7 +793,7 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
             ((int (*)(int))Sound_PlaySw)(def->draw_sound_id); // match: called as if it returned a value
             player_state.draw_sound_played = 1;
         }
-        if (magic_button & pressed) {
+        if (PAD_TRIANGLE & pressed) {
             if (player_state.magic1_window != 0 && player_state.magic1_state == PLAYER_MAGIC_STATE_NONE && def->first_magic_id != 0xFFFF &&
                 MODEL_CHANNEL(WEAPON_MODEL)->frame >= def->first_magic_window_start_frame && MODEL_CHANNEL(WEAPON_MODEL)->frame <= def->first_magic_window_end_frame) {
                 player_state.magic2_armed = 0;
@@ -846,7 +847,7 @@ void Player_InvokeTargetHandler(u16 target_id, u16 command) {
 void Player_FireProjectile(u16 held, u16 pressed) {
     PlayerItemDef *def = &weapon_defs[player_state.weapon];
 
-    if ((attack_button & pressed) && !(PLAYER_IS_UNDERWATER(&player_state)) && item_counts.bytes[def->ammo_item_index] != 0) {
+    if ((PAD_SQUARE & pressed) && !(PLAYER_IS_UNDERWATER(&player_state)) && item_counts.bytes[def->ammo_item_index] != 0) {
         ModelMotion_Select(WEAPON_MODEL, 0);
         MODEL_CHANNEL(WEAPON_MODEL)->frame = 0;
         MODEL_CHANNEL(WEAPON_MODEL)->frame_fixed = 0;
@@ -889,7 +890,7 @@ void Player_DrawBow(u16 held, u16 pressed) {
             ((int (*)(int))Sound_PlaySw)(0); // match: called as if it returned a value
             player_state.draw_sound_played = 1;
         }
-        if (attack_button & held) {
+        if (PAD_SQUARE & held) {
             rate = player_state.power;
             if (rate < 20) {
                 rate = 20;
@@ -1086,7 +1087,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
         top_speed *= 1.6f;
     }
     if (PLAYER_IS_ON_LADDER(&player_state)) {
-        buttons &= look_down_button | look_up_button;
+        buttons &= PAD_L2 | PAD_R2;
     }
 
     if (player_state.aim_speed > 0.0f) {
@@ -1122,8 +1123,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
 
     /* looking up and down */
     if (!(PLAYER_IS_VIEW_LEVELLING(&player_state))) {
-        if (look_down_button & buttons) {
-            if (look_up_button & buttons) {
+        if (PAD_L2 & buttons) {
+            if (PAD_R2 & buttons) {
                 player_state.look_speed = 0.0f;
                 player_state.status_bits |= PLAYER_FLAG_32;
             } else {
@@ -1132,7 +1133,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                     player_state.look_speed = top_look;
                 }
             }
-        } else if (look_up_button & buttons) {
+        } else if (PAD_R2 & buttons) {
             player_state.look_speed -= look_gain;
             if (player_state.look_speed < -top_look) {
                 player_state.look_speed = -top_look;
@@ -1151,19 +1152,19 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                 }
             }
         }
-    } else if ((look_down_button & buttons) && (look_up_button & buttons)) {
+    } else if ((PAD_L2 & buttons) && (PAD_R2 & buttons)) {
         Angle_Approach(&player_state.rotation.x, 0.0f, level_step);
     } else {
         player_state.status_bits &= ~PLAYER_FLAG_32;
     }
 
     /* turning */
-    if ((turn_left_button & buttons) && !(turn_right_button & buttons)) {
+    if ((PAD_LEFT & buttons) && !(PAD_RIGHT & buttons)) {
         player_state.turn_speed -= turn_gain;
         if (player_state.turn_speed < -top_turn) {
             player_state.turn_speed = -top_turn;
         }
-    } else if (!(turn_left_button & buttons) && (turn_right_button & buttons)) {
+    } else if (!(PAD_LEFT & buttons) && (PAD_RIGHT & buttons)) {
         player_state.turn_speed += turn_gain;
         if (player_state.turn_speed > top_turn) {
             player_state.turn_speed = top_turn;
@@ -1185,7 +1186,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
 
     /* walking */
     movement_top_speed = top_speed;
-    if ((forward_button & buttons) && !(back_button & buttons)) {
+    if ((PAD_UP & buttons) && !(PAD_DOWN & buttons)) {
         if (player_state.walk_speed < top_speed) {
             player_state.walk_speed += speed_gain;
             if (player_state.walk_speed > top_speed) {
@@ -1197,7 +1198,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                 player_state.walk_speed = top_speed;
             }
         }
-    } else if (!(forward_button & buttons) && (back_button & buttons)) {
+    } else if (!(PAD_UP & buttons) && (PAD_DOWN & buttons)) {
         backward = -top_speed;
         if (player_state.walk_speed > backward) {
             player_state.walk_speed -= speed_gain;
@@ -1226,7 +1227,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
     }
 
     /* stepping sideways */
-    if (!(step_left_button & buttons) && (step_right_button & buttons)) {
+    if (!(PAD_L1 & buttons) && (PAD_R1 & buttons)) {
         if (player_state.strafe_speed < top_speed) {
             player_state.strafe_speed += speed_gain;
             if (player_state.strafe_speed > top_speed) {
@@ -1238,7 +1239,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                 player_state.strafe_speed = top_speed;
             }
         }
-    } else if ((step_left_button & buttons) && !(step_right_button & buttons)) {
+    } else if ((PAD_L1 & buttons) && !(PAD_R1 & buttons)) {
         backward = -top_speed;
         if (player_state.strafe_speed > backward) {
             player_state.strafe_speed -= speed_gain;

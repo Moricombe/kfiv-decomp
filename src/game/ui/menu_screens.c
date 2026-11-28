@@ -417,6 +417,8 @@ static void Menu_UpdateSaveList(void);
 static void Menu_UpdateOptions(MenuScreenContext *context);
 static void Menu_ReadButtonSettings(void);
 static void Menu_UpdateButtonConfig(void);
+extern void KF4KeyConfig_Begin(void);
+extern int KF4KeyConfig_Frame(void);
 static void Menu_OpenCardCheck(void);
 static void Menu_UpdateCardCheck(void);
 static void Menu_UpdateBrightness(void);
@@ -6179,6 +6181,7 @@ static void Menu_ReadButtonSettings(void) {
             break;
         }
     }
+    KF4KeyConfig_Begin();
 }
 
 /* the pad button bit of each of the twelve choices of the button screen */
@@ -6203,6 +6206,8 @@ static void Menu_UpdateButtonConfig(void) {
     s32 is_shared;
     s32 other;
     u32 full_alpha;
+
+    if (KF4KeyConfig_Frame()) goto keyconfig_native_fades;
 
     if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
         if (button_prompt == 0) {
@@ -6388,6 +6393,7 @@ static void Menu_UpdateButtonConfig(void) {
         }
     }
 
+keyconfig_native_fades:
     switch (system_screen_state) {
     case SYSTEM_SCREEN_STATE_FADE_IN:
         screen_part_alphas[0xFF] += 12.8f;

@@ -38,3 +38,13 @@ __pycache__/
 .idea/
 *.swp
 .splache
+
+# KFIV development artifacts
+*.log
+*.iso
+*.elf
+__pycache__/
+.venv/
+/build/
+/baserom/
+/iso_backups/

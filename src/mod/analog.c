@@ -114,48 +114,74 @@ static f32 view_speed(f32 stick, f32 top, f32 original, u16 mask, u16 allowed,
 #ifndef KF4_ANALOG_HOST_TEST
 /* Only this module owns the shaped sticks. Menus continue reading retail PadState. */
 static AnalogStick left, right;
-static u16 physical_held, stick_bits;
+static u16 physical_held, physical_pressed, stick_bits;
 static u8 active, drove_view;
+
+/* Translate physical bindings into a private, fixed gameplay action word.
+ * Movement and camera directions are exclusively synthesized from the sticks.
+ * step_left_button is temporary saved storage for Run; UI relabeling follows.
+ * PAD_L3 in the private word means Run, not the physical L3 button. */
+static u16 map_actions(u16 raw) {
+    u16 out = 0;
+    if (raw & attack_button) out |= PAD_SQUARE;
+    if (raw & magic_button) out |= PAD_TRIANGLE;
+    if (raw & action_button) out |= PAD_CROSS;
+    if (raw & menu_button) out |= PAD_CIRCLE;
+    if (raw & shortcut_button) out |= PAD_SELECT;
+    if (raw & step_left_button) out |= PAD_L3;
+    return out;
+}
 
 u16 KF4Analog_Held(u16 held) {
     PadReport *report;
     active = 0;
     stick_bits = 0;
     physical_held = 0;
-    if (pad_state.type != PAD_MODE_ANALOG && pad_state.type != PAD_MODE_PRESSURE) {
+    physical_pressed = 0;
+    if (pad_state.type == PAD_MODE_NONE) {
         drove_view = 0;
-        return held;
+        return 0;
     }
     report = Pad_GetReport(0, 0);
-    if (report == NULL || report->status != 0 || (report->type_and_length & 15) < 3) {
+    if (report == NULL || report->status != 0 || (report->type_and_length & 15) < 1) {
+        drove_view = 0;
+        return 0;
+    }
+    physical_held = map_actions(held & report->held);
+    physical_pressed = map_actions(pad_state.pressed & report->pressed);
+    held = physical_held;
+    if ((pad_state.type != PAD_MODE_ANALOG && pad_state.type != PAD_MODE_PRESSURE) ||
+        (report->type_and_length & 15) < 3) {
         drove_view = 0;
         return held;
     }
     active = 1;
-    physical_held = report->held;
     left = shape_stick(report->left_stick_x, report->left_stick_y, 0);
     right = shape_stick(report->right_stick_x, report->right_stick_y, 1);
-    /* Remove only the stock decoder's synthetic directions. Physical buttons
-       retain their original behavior until the remapping stage. */
-    held &= (u16)~((held & (u16)~physical_held) & (PAD_DIRECTIONS | PAD_L2 | PAD_R2));
-    stick_bits = axis_bits(left.y, forward_button, back_button) |
-                 axis_bits(left.x, step_left_button, step_right_button) |
-                 axis_bits(right.x, turn_left_button, turn_right_button) |
-                 axis_bits(right.y, look_down_button, look_up_button);
+    stick_bits = axis_bits(left.y, PAD_UP, PAD_DOWN) |
+                 axis_bits(left.x, PAD_L1, PAD_R1) |
+                 axis_bits(right.x, PAD_LEFT, PAD_RIGHT) |
+                 axis_bits(right.y, PAD_L2, PAD_R2);
     return held | stick_bits;
 }
 
+/* Only physical action edges, never stock stick-generated edges. */
+u16 KF4Analog_Pressed(u16 pressed) {
+    (void)pressed;
+    return physical_pressed;
+}
+
 /* The dominant LS axis controls ladders; do not restore bits stripped by
-   Player_Update's legality masks. Preserve actual digital buttons. */
+   Player_Update's legality masks. Preserve the filtered action buttons. */
 u16 KF4Analog_LadderHeld(u16 held) {
     u16 remove, chosen;
     if (!active) return held;
-    remove = stick_bits & (forward_button | back_button | step_left_button |
-                           step_right_button | turn_left_button | turn_right_button);
+    remove = stick_bits & (PAD_UP | PAD_DOWN | PAD_L1 |
+                           PAD_R1 | PAD_LEFT | PAD_RIGHT);
     if (analog_abs(left.y) >= analog_abs(left.x))
-        chosen = axis_bits(left.y, forward_button, back_button);
+        chosen = axis_bits(left.y, PAD_UP, PAD_DOWN);
     else
-        chosen = axis_bits(left.x, step_left_button, step_right_button);
+        chosen = axis_bits(left.x, PAD_L1, PAD_R1);
     return held & (u16)~(remove & (u16)~physical_held & (u16)~chosen);
 }
 
@@ -165,19 +191,19 @@ void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look) {
     u16 driven;
     if (!active) return;
     walk = walk_for(left, top_speed);
-    if (left.y != 0.0f && (buttons & (forward_button | back_button)))
+    if (left.y != 0.0f && (buttons & (PAD_UP | PAD_DOWN)))
         player_state.walk_speed = walk.y;
-    if (left.x != 0.0f && (buttons & (step_left_button | step_right_button)))
+    if (left.x != 0.0f && (buttons & (PAD_L1 | PAD_R1)))
         player_state.strafe_speed = walk.x;
     player_state.turn_speed = view_speed(right.x, top_turn, player_state.turn_speed,
-        turn_left_button | turn_right_button, buttons, DROVE_TURN, &drove_view);
+        PAD_LEFT | PAD_RIGHT, buttons, DROVE_TURN, &drove_view);
     /* Do not interfere with retail camera levelling. */
     if (PLAYER_IS_VIEW_LEVELLING(&player_state)) {
         drove_view &= (u8)~DROVE_LOOK;
     } else {
         driven = buttons;
         player_state.look_speed = view_speed(-right.y, top_look, player_state.look_speed,
-            look_up_button | look_down_button, driven, DROVE_LOOK, &drove_view);
+            PAD_R2 | PAD_L2, driven, DROVE_LOOK, &drove_view);
     }
 }
 #endif

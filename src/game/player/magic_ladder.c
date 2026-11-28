@@ -1,4 +1,5 @@
 #include "player/magic_ladder.h"
+#include "input/pad.h"
 #include "player/player.h"
 #include "effect/effect.h"
 #include "effect/shot.h"
@@ -506,13 +507,13 @@ void Ladder_WaitOnRung(u16 buttons) {
     if (!(ladder_object->flags & MAP_OBJECT_IN_USE)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if (buttons & (step_right_button | step_left_button)) {
+    if (buttons & (PAD_R1 | PAD_L1)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if ((buttons & (turn_right_button | turn_left_button)) && !(buttons & (forward_button | back_button))) {
+    if ((buttons & (PAD_RIGHT | PAD_LEFT)) && !(buttons & (PAD_UP | PAD_DOWN))) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if (forward_button & buttons) {
+    if (PAD_UP & buttons) {
         ladder_current_rung++;
         if (ladder_current_rung <= ladder_rung_count) {
             ladder_rung_anim_frame = 0;
@@ -520,7 +521,7 @@ void Ladder_WaitOnRung(u16 buttons) {
             return;
         }
     } else {
-        if (!(back_button & buttons)) {
+        if (!(PAD_DOWN & buttons)) {
             return;
         }
         ladder_current_rung--;
@@ -542,10 +543,10 @@ void Ladder_ClimbRungUp(u16 buttons) {
     if (!(ladder_object->flags & MAP_OBJECT_IN_USE)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if (buttons & (step_right_button | step_left_button)) {
+    if (buttons & (PAD_R1 | PAD_L1)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if ((buttons & (turn_right_button | turn_left_button)) && !(buttons & (forward_button | back_button))) {
+    if ((buttons & (PAD_RIGHT | PAD_LEFT)) && !(buttons & (PAD_UP | PAD_DOWN))) {
         player_state.status_bits &= ~(1L << 36);
     }
     ladder_rung_anim_frame++;
@@ -572,10 +573,10 @@ void Ladder_ClimbRungDown(u16 buttons) {
     if (!(ladder_object->flags & MAP_OBJECT_IN_USE)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if (buttons & (step_right_button | step_left_button)) {
+    if (buttons & (PAD_R1 | PAD_L1)) {
         player_state.status_bits &= ~(1L << 36);
     }
-    if ((buttons & (turn_right_button | turn_left_button)) && !(buttons & (forward_button | back_button))) {
+    if ((buttons & (PAD_RIGHT | PAD_LEFT)) && !(buttons & (PAD_UP | PAD_DOWN))) {
         player_state.status_bits &= ~(1L << 36);
     }
     ladder_rung_anim_frame--;

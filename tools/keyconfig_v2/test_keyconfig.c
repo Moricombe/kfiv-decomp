@@ -1,0 +1,62 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+typedef uint16_t u16;
+#define PAD_SELECT 1
+#define PAD_L3 2
+#define PAD_R3 4
+#define PAD_START 8
+#define PAD_UP 16
+#define PAD_RIGHT 32
+#define PAD_DOWN 64
+#define PAD_LEFT 128
+#define PAD_L2 256
+#define PAD_R2 512
+#define PAD_L1 1024
+#define PAD_R1 2048
+#define PAD_TRIANGLE 4096
+#define PAD_CIRCLE 8192
+#define PAD_CROSS 16384
+#define PAD_SQUARE 32768
+#define PAD_MODE_ANALOG 1
+#define SYSTEM_SCREEN_STATE_OPEN 1
+static u16 attack_button,magic_button,step_left_button,action_button,shortcut_button,menu_button;
+static int button_line,system_screen_state,menu_input_enabled;
+static u16 menu_buttons;
+static float screen_part_alphas[256];
+typedef struct {u16 held,pressed;int type;} PadState;
+typedef struct {u16 held,pressed;} PadReport;
+static PadState pad_state;
+static PadReport report;
+static PadReport *Pad_GetReport(int p,int s){(void)p;(void)s;return &report;}
+typedef union {int64_t raw;struct {uint64_t lo16:16,mid16:16,mid24:24,hi8:8;} f;} GsPackedWord;
+typedef struct {unsigned char red,green,blue,alpha;char pad[4];} ColorBytes;
+typedef struct {GsPackedWord first; char pad08[8]; GsPackedWord second; char pad18[8]; unsigned char red,green,blue,alpha; char pad24[60];} MenuCursorBar;
+typedef struct {char pad[36]; float scale;} FlatRectDef;
+static ColorBytes menu_draw_color;
+static int lines;
+static void Menu_SetBlendMode(int m){(void)m;}
+static void MenuText_SetPen(GsPackedWord p){assert(p.f.lo16>=0x6c00 && p.f.lo16<0x9400);assert(p.f.mid16>=0x7900 && p.f.mid16<0x8700);}
+static void MenuText_SetColor(ColorBytes c){assert(c.alpha<=128);}
+static void MenuText_SetGlyphSize(GsPackedWord p){assert(p.f.lo16==0x140&&p.f.mid16==0xb0);}
+static void MenuText_DrawLine(u16 *g,int limit){int i;for(i=0;i<=limit&&g[i]!=0xffff;i++)assert(g[i]>=0x800&&g[i]<=0x85e);assert(i<=limit);lines++;}
+static void MenuDraw_Bar(MenuCursorBar *b){assert(b->second.f.lo16>b->first.f.lo16);assert(b->second.f.mid16>b->first.f.mid16);}
+static void Sound_PlayMenu(int v){(void)v;}
+#define KF4_KEYCONFIG_HOST_TEST
+#include "keyconfig.c"
+static void set_defaults(void){int i;for(i=0;i<ACTION_COUNT;i++)*bindings[i]=defaults[i];}
+static void frame(u16 b){menu_buttons=b;assert(KF4KeyConfig_Frame()==1);}
+static void begin(void){system_screen_state=1;menu_input_enabled=1;screen_part_alphas[255]=128;KF4KeyConfig_Begin();}
+int main(void){int row,i,j;u16 before[ACTION_COUNT];
+ set_defaults();begin();assert(!repaired&&valid(staged));
+ for(row=0;row<ACTION_COUNT;row++)for(i=0;i<CHOICE_COUNT*3;i++){cycle(row,1);assert(valid(staged));cycle(row,-1);assert(valid(staged));cycle(row,1);assert(valid(staged));}
+ set_defaults();begin();for(i=0;i<ACTION_COUNT;i++)before[i]=*bindings[i];
+ frame(PAD_RIGHT); assert(staged[0]==PAD_R2&&staged[1]==PAD_R1);assert(attack_button==PAD_R1);
+ frame(PAD_TRIANGLE); assert(system_screen_state==2);for(i=0;i<ACTION_COUNT;i++)assert(*bindings[i]==before[i]);
+ begin();frame(PAD_RIGHT);frame(PAD_CIRCLE);assert(attack_button==PAD_R2&&magic_button==PAD_R1);assert(system_screen_state==2&&!menu_input_enabled);
+ begin();for(i=0;i<ACTION_COUNT;i++)frame(PAD_DOWN);assert(button_line==RESET_ROW);frame(PAD_CROSS);assert(valid(staged));for(i=0;i<ACTION_COUNT;i++)assert(staged[i]==defaults[i]);frame(PAD_CIRCLE);assert(attack_button==PAD_R1&&magic_button==PAD_R2);
+ for(i=0;i<ACTION_COUNT;i++)for(j=0;j<ACTION_COUNT;j++)if(i!=j){set_defaults();*bindings[i]=*bindings[j];begin();assert(repaired&&valid(staged));}
+ set_defaults();attack_button=PAD_START;begin();assert(repaired&&valid(staged));
+ set_defaults();attack_button=PAD_R2;action_button=PAD_L2;pad_state.type=1;pad_state.held=PAD_R2|PAD_L2|PAD_UP;pad_state.pressed=PAD_R2|PAD_L2|PAD_UP;report.held=PAD_L2;report.pressed=0;KF4KeyConfig_ProtectPhysicalActions();assert(pad_state.held==(PAD_UP|PAD_L2));assert(pad_state.pressed==PAD_UP);
+ assert(lines>0); puts("Key Config host test: swap, uniqueness, cancel, apply, reset, invalid layouts, physical shoulder filtering, bounded glyphs OK");return 0;}

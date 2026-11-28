@@ -3,6 +3,7 @@
 #include "core/file.h"
 #include "input/input.h"
 #include "save/save_state.h"
+extern void KF4KeyConfig_ProtectPhysicalActions(void);
 
 /* Opens controller port 0 and clears both pad states. */
 void Input_Init(void) {
@@ -19,15 +20,15 @@ void Input_SetDefaultControls(void) {
     back_button = PAD_DOWN;
     turn_right_button = PAD_RIGHT;
     turn_left_button = PAD_LEFT;
-    step_right_button = PAD_R1;
+    step_right_button = PAD_SQUARE;
     step_left_button = PAD_L1;
     look_down_button = PAD_L2;
-    look_up_button = PAD_R2;
-    attack_button = PAD_SQUARE;
-    magic_button = PAD_TRIANGLE;
+    look_up_button = PAD_TRIANGLE;
+    attack_button = PAD_R1;
+    magic_button = PAD_R2;
     action_button = PAD_CROSS;
     menu_button = PAD_CIRCLE;
-    shortcut_button = PAD_SELECT;
+    shortcut_button = PAD_SQUARE;
     pause_button = PAD_START;
 }
 
@@ -42,6 +43,7 @@ void Input_Update(void) {
     Pad_Update();
     Input_ReadPort(0);
     pad_state = pad_states[0];
+    KF4KeyConfig_ProtectPhysicalActions();
     if (rumble_option[0] != 0) {
         if (rumble_active != 0 && rumble_paused == 0) {
             if (rumble_frames_left != 0) {
