@@ -12,6 +12,7 @@ The goal is to bring modern controls, quality-of-life improvements, and new game
 - [ ] HolyLand-inspired item shortcuts
 - [ ] Dash mechanic
 - [ ] All regions compatibility
+- [ ] Native USB DualShock 4 support (based on opl drivers)
 - [ ] Further gameplay and quality-of-life improvements
 
 Developed and tested on both PCSX2 and real PlayStation 2 hardware.
