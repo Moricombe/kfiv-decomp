@@ -551,10 +551,6 @@ void GameLoop_SetCameraMatrices(int projection, int mode) {
                                65535.0f);
         break;
     }
-    translation[0] = -camera_state.position[0];
-    translation[1] = -camera_state.position[1];
-    translation[2] = -camera_state.position[2];
-    translation[3] = 0.0f;
     KF4Slots_CameraTranslate(world_view_matrix, identity_matrix, translation, mode);
     sceVu0RotMatrixY(world_view_matrix, world_view_matrix, -camera_state.yaw);
     sceVu0RotMatrixX(world_view_matrix, world_view_matrix, -camera_state.pitch);

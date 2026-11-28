@@ -1,0 +1,14 @@
+{
+  "src/game/core/game_loop.c": [
+    "9e56ed1bc6a3e90f447f297478e6a0ea0b30da3aa339dc71d68b4eada5aff1e4",
+    "2f75344e53d5bb6f2f3636f88b68215a217291469646f46b626c731a4d1ae44d"
+  ],
+  "src/mod/slot_helpers.c": [
+    "faf58bb4c79ab761df10df4d7d9879aa740c700f584c588f0f592408fa63ff64",
+    "ca4c60bc3678126330c8b8652793e034ea690c3462407fad9174af54c208db89"
+  ],
+  "tools/retail_slots_v2/test_helpers.c": [
+    "34eed3b1603c358e4b7d4147a1c0140bd026207189391a76fb63f4eaa6ea4702",
+    "9d604437b9250f7b639c1729f4320fb412cf399274ea3b8857dfe28634161b36"
+  ]
+}

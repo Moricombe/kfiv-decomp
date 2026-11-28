@@ -18,6 +18,10 @@ void KF4Slots_CopyPad(void) {
 }
 
 void KF4Slots_CameraTranslate(f32 *dst, f32 *src, f32 *translation, int mode) {
+    translation[0] = -camera_state.position[0];
+    translation[1] = -camera_state.position[1];
+    translation[2] = -camera_state.position[2];
+    translation[3] = 0.0f;
     KF4Fov_Apply(view_screen_matrix, mode);
     sceVu0TransMatrix(dst, src, translation);
 }
