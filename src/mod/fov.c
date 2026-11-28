@@ -170,3 +170,17 @@ void KF4Fov_DrawOption(int selected) {
     value[2]=' '; value[3]='d'; value[4]='e'; value[5]='g'; value[6]=0;
     text(500,FOV_Y,value,alpha);
 }
+
+/* Keep the Settings render sequence in extension code so the retail
+ * Menu_UpdateOptions function fits its original slot. */
+void KF4Fov_DrawOptions(int selected) {
+    unsigned int i;
+    unsigned char kind;
+    for (i = 0; i < option_part_count; ++i) {
+        kind = option_parts[i].handler_index;
+        Menu_SetBlendMode(option_parts[i].blend_mode);
+        KF4Fov_DrawOptionPart(&option_parts[i], i, kind + 1000, selected, (int)screen_part_alphas[i]);
+        Menu_SetBlendMode(0);
+    }
+    KF4Fov_DrawOption(selected);
+}

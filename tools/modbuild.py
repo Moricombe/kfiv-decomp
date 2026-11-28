@@ -362,6 +362,9 @@ def build(extended):
     old = read_elf(BASE/'kfiv.elf')
     if hashlib.sha1(rom(BASE/'kfiv.elf')).hexdigest() != EXPECTED:
         die('frozen baseline ELF is no longer retail-matching')
+    pinned_menu = os.environ.get("KF4_RETAIL_SLOTS", "0") == "1"
+    if pinned_menu and not extended:
+        die("KF4_RETAIL_SLOTS requires --extended")
     changed_headers = headers_hash() != m['headers']
     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
     if extra and not extended:
@@ -397,6 +400,19 @@ def build(extended):
         for n,(a,sec) in u['symbols'].items():
             if sec != '.text' and v['symbols'].get(n) != (a,sec):
                 die('retail non-text symbol changed in ' + s + ': ' + n)
+        if pinned_menu and s == 'src/game/ui/menu_screens.c':
+            from retail_slots import pin
+            fixed = str(Path(dest).with_name('menu_screens.fixed.c.o'))
+            try:
+                pin(frozen(s), dest, Path(dest).with_suffix('.s'), fixed,
+                    'build/ee-as-2.9-fill', 'tools/period_env.sh')
+                v = read_elf(fixed)
+                if shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items()):
+                    die('fixed-slot retail section/global layout differs')
+            except (ValueError, OSError, KeyError, struct.error, subprocess.CalledProcessError) as exc:
+                die('fixed-slot verification failed: ' + str(exc) + '; retry without KF4_RETAIL_SLOTS')
+            objects[s] = fixed
+            continue
         if extended and u['sections'].get('.text', (0,0))[1]:
             if u['data'].get('.text') != v['data'].get('.text') or shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items() if p[1]=='.text'):
                 moved.add(s); ranges.append(text_range(old,u)); moved_names.update(n for n,p in u['symbols'].items() if p[1]=='.text' and n in old['symbols'])

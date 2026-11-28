@@ -5953,12 +5953,10 @@ static void Menu_UpdateSaveList(void) {
 /* The options screen: moves the cursor over its eight lines, changes the option under it, draws the parts, and
    fades the screen in and out. */
 extern void KF4Fov_UpdateOption(int selected, int buttons, int enabled);
-extern void KF4Fov_DrawOptionPart(SpritePacket *part, int index, int entry, int selected, int alpha);
-extern void KF4Fov_DrawOption(int selected);
+extern void KF4Fov_DrawOptions(int selected);
 
 static void Menu_UpdateOptions(MenuScreenContext *context) {
     u32 i;
-    u8 kind;
     u32 full_alpha;
 
     if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
@@ -6053,14 +6051,7 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
         break;
     }
 
-    for (i = 0; i < option_part_count; i++) {
-        kind = option_parts[i].handler_index;
-        Menu_SetBlendMode(option_parts[i].blend_mode);
-        KF4Fov_DrawOptionPart(&option_parts[i], i, kind + 1000, context->selection, (int)screen_part_alphas[i]);
-        ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
-    }
-
-    KF4Fov_DrawOption(context->selection);
+    KF4Fov_DrawOptions(context->selection);
 
     if ((menu_buttons & PAD_CIRCLE) && menu_input_enabled != 0) {
         Sound_PlayMenu(2);
