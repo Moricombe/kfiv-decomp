@@ -1,4 +1,4 @@
-/* KFIV Enhanced: native Key Config screen, no runtime hooks.
+/* KFIV Enhanced: native Controls screen, no runtime hooks.
  * Six actions use existing saved u16 fields. START and D-pad are reserved.
  * The stock menu owns screen transitions, DMA, font and framebuffer state.
  */
@@ -31,6 +31,17 @@ static const char *const analog_names[ANALOG_COUNT] = {
 };
 static int analog_staged[ANALOG_COUNT];
 static int tab, tab_rows[2];
+/* UI coordinates are the stock 640 x 224 field, not emulator pixels. */
+#define ROW_Y 57
+#define ROW_STEP 15
+#define ROW_X 116
+#define VALUE_X 362
+#define FOOT_Y 202
+#ifdef KF4_KEYCONFIG_HOST_TEST
+#define SPRITE_OWNER(p) ((long)(p))
+#else
+#define SPRITE_OWNER(p) ((int)(p))
+#endif
 
 static void reset_analog(void) {
     int i;
@@ -42,22 +53,6 @@ static void select_tab(int next) {
     button_line=tab_rows[tab];
     Sound_PlayMenu(1);
 }
-/* Bounded ASCII, no sprintf or floating-point formatting. */
-static void analog_value(int row,char *s) {
-    int v=analog_staged[row];
-    if(row==5) {
-        if(v) { s[0]='O';s[1]='n';s[2]=0; }
-        else { s[0]='O';s[1]='f';s[2]='f';s[3]=0; }
-    } else if(row==2 || row==3) {
-        if(v>=10) *s++=(char)('0'+v/10);
-        *s++=(char)('0'+v%10); *s++='%'; *s=0;
-    } else {
-        if(row<2) *s++='x';
-        *s++=(char)('0'+v/100); *s++='.';
-        *s++=(char)('0'+v/10%10); *s++=(char)('0'+v%10); *s=0;
-    }
-}
-
 static u16 *const bindings[ACTION_COUNT] = {
     &attack_button, &magic_button, &step_left_button,
     &action_button, &shortcut_button, &menu_button
@@ -162,22 +157,121 @@ static void line(int x,int y,const char *str,int alpha,int selected) {
     ink.alpha=alpha;
     MenuText_SetPen(pen); MenuText_SetColor(ink); MenuText_DrawLine(glyphs,48);
 }
-static void rect(int x,int y,int w,int h,int alpha,int selected) {
+/* GS flat rectangle only for the new default-value marker. */
+static void rect(int x,int y,int w,int h,int alpha,int r,int g,int b,int depth) {
     union { MenuCursorBar bar; FlatRectDef rect; } u;
+    if(w<=0 || h<=0 || alpha<=0) return;
     memset(&u,0,sizeof(u));
-    u.bar.first.f.lo16=0x6c00+x*16; u.bar.first.f.mid16=0x7900+y*16; u.bar.first.f.mid24=0x493e0;
-    u.bar.second.f.lo16=0x6c00+(x+w)*16; u.bar.second.f.mid16=0x7900+(y+h)*16; u.bar.second.f.mid24=0x493e0;
-    u.bar.red=selected?0x48:0x10; u.bar.green=selected?0x40:0x18; u.bar.blue=selected?0x20:0x20;
+    u.bar.first.f.lo16=0x6c00+x*16; u.bar.first.f.mid16=0x7900+y*16; u.bar.first.f.mid24=depth;
+    u.bar.second.f.lo16=0x6c00+(x+w)*16; u.bar.second.f.mid16=0x7900+(y+h)*16; u.bar.second.f.mid24=depth;
+    u.bar.red=r; u.bar.green=g; u.bar.blue=b;
     u.bar.alpha=alpha; u.rect.scale=1.0f;
     MenuDraw_Bar(&u.bar);
 }
+static int scaled_alpha(int base,int alpha) {
+    int a=(base*alpha+64)/128;
+    return a>128?128:a;
+}
+/* Exact retail USA part indices, checked against the original para files.
+ * Never search by geometry and never invent missing artwork. */
+static const SpritePacket *option_part(int index) {
+    if(!option_parts || option_part_count!=35 || index<0 || index>=35) return NULL;
+    return &option_parts[index];
+}
+static const SpritePacket *key_part(int index) {
+    if(!keyconf_parts || keyconf_part_count!=53 || index<0 || index>=53) return NULL;
+    return &keyconf_parts[index];
+}
+static void draw_part(const SpritePacket *p,int handler,int param,int alpha) {
+    if(!p || p->kind!=0) return;
+    Menu_SetBlendMode(p->blend_mode);
+    MenuSprite_Draw(SPRITE_OWNER(p),1000+handler,param,scaled_alpha(p->alpha,alpha));
+    Menu_SetBlendMode(0);
+}
+static void native_sprite(const SpritePacket *p,int alpha) { draw_part(p,0,0,alpha); }
+static void place_sprite(const SpritePacket *p,int x,int y,int alpha) {
+    SpritePacket copy;
+    int dx,dy;
+    if(!p) return;
+    copy=*p;
+    dx=0x6c00+x*16-p->xyz0.X; dy=0x7900+y*16-p->xyz0.Y;
+    copy.xyz0.X+=dx; copy.xyz1.X+=dx; copy.xyz0.Y+=dy; copy.xyz1.Y+=dy;
+    native_sprite(&copy,alpha);
+}
+static const SpritePacket *volume_template(void) {
+    const SpritePacket *p=option_part(27);
+    if(p && p->kind==0 && p->handler_index==22 && p->slot==1) return p;
+    return NULL;
+}
+static void cursor(int y,int alpha) {
+    const SpritePacket *p=option_part(30);
+    SpritePacket copy;
+    int dy;
+    if(!p || p->kind!=0 || p->handler_index!=4 || p->slot!=0) return;
+    copy=*p; dy=0x7900+(y+2)*16-p->xyz0.Y;
+    copy.xyz0.Y+=dy; copy.xyz1.Y+=dy;
+    /* Retail handler 4 moves the cursor 15 pixels left. Preserve negative UV. */
+    draw_part(&copy,4,0,alpha);
+}
+static void panel(int alpha) {
+    int i;
+    native_sprite(option_part(0),alpha);
+    for(i=31;i<=34;i++) native_sprite(option_part(i),alpha);
+}
+static void title(int alpha) {
+    /* Same original texture as System slot 2. TMX replacement is external. */
+    native_sprite(key_part(9),alpha);
+}
+static void footer(int alpha) {
+    place_sprite(option_part(2),70,198,alpha);
+    place_sprite(key_part(14),263,FOOT_Y,alpha);
+    line(286,FOOT_Y,"Apply",alpha,0);
+    place_sprite(key_part(16),359,FOOT_Y,alpha);
+    line(385,FOOT_Y,"Cancel",alpha,0);
+    place_sprite(key_part(15),465,FOOT_Y,alpha);
+    line(491,FOOT_Y,"Reset",alpha,button_line==6);
+}
+/* 0..127 follows MenuSprite_SizeToLevel exactly (one pixel per unit).
+ * Normalise each setting across its own range, including nonzero minima. */
+static int bar_level(int row,int value) {
+    int lo,hi;
+    if(row<0 || row>=5) return 0;
+    lo=(row==2 || row==3)?0:50;
+    hi=row<2?500:(row<4?30:300);
+    if(value<lo) value=lo;
+    if(value>hi) value=hi;
+    return ((value-lo)*127+(hi-lo)/2)/(hi-lo);
+}
+static void slider_bar(int row,int y,int alpha,const SpritePacket *source) {
+    int level=bar_level(row,analog_staged[row]);
+    int mark=bar_level(row,KF4Analog_DefaultSetting(row));
+    SpritePacket copy;
+    if(level>0) {
+        if(source) {
+            copy=*source;
+            copy.xyz0.X=0x6c00+VALUE_X*16; copy.xyz1.X=copy.xyz0.X+level*16;
+            copy.xyz0.Y=0x7900+(y+2)*16; copy.xyz1.Y=copy.xyz0.Y+10*16;
+            copy.xyz0.Z=copy.xyz1.Z=0x493e5;
+            copy.second_s=(f32)(level*2)/255.0f;
+            native_sprite(&copy,alpha);
+        }
+    }
+    /* At max, put the mark on the last visible pixel, not outside the track. */
+    if(mark==127) mark=126;
+    rect(VALUE_X+mark,y,1,12,alpha,0xe0,0xd9,0xb5,0x493e6);
+}
 
+/* Keep the original System sprite and PulseYellow handler completely intact.
+ * The title replacement happens in menu.tmx, not in the renderer. */
+void KF4Controls_DrawSystemPart(SpritePacket *p,int entry,int selected,int alpha) {
+    MenuSprite_Draw(SPRITE_OWNER(p),entry,selected,alpha);
+}
 /* Return true to skip only the retail Key Config content. Its native fade
  * state machine still runs after this function, including both exit paths. */
 int KF4KeyConfig_Frame(void) {
     GsPackedWord glyph_size;
     int i,alpha,index,duplicate,rows;
-    char value[8];
+    const SpritePacket *volume;
     rows=(tab==TAB_ANALOG ? ANALOG_COUNT+1 : ROW_COUNT);
     if(system_screen_state==SYSTEM_SCREEN_STATE_OPEN && menu_input_enabled) {
         if(menu_buttons & PAD_CIRCLE) {
@@ -217,33 +311,31 @@ int KF4KeyConfig_Frame(void) {
     Menu_SetBlendMode(0);
     glyph_size.raw=0; glyph_size.f.lo16=0x140; glyph_size.f.mid16=0xb0;
     MenuText_SetGlyphSize(glyph_size);
-    rect(80,16,480,190,alpha,0);
-    line(100,24,"KEY CONFIG",alpha,1);
-    line(250,24,"L1 Buttons",alpha,tab==TAB_BUTTONS);
-    line(400,24,"R1 Analog",alpha,tab==TAB_ANALOG);
+    panel(alpha);
+    title(alpha);
+    line(266,12,"L1 Buttons",alpha,tab==TAB_BUTTONS);
+    line(422,12,"Analog R1",alpha,tab==TAB_ANALOG);
+    cursor(ROW_Y+button_line*ROW_STEP,alpha);
     if(tab==TAB_ANALOG) {
+        volume=volume_template();
         for(i=0;i<ANALOG_COUNT;++i) {
-            if(button_line==i) rect(94,44+i*15,452,14,alpha,1);
-            line(104,45+i*15,analog_names[i],alpha,button_line==i);
-            analog_value(i,value);
-            line(370,45+i*15,value,alpha,button_line==i);
+            line(ROW_X,ROW_Y+i*ROW_STEP,analog_names[i],alpha,0);
+            if(i<5) slider_bar(i,ROW_Y+i*ROW_STEP,alpha,volume);
+            else line(VALUE_X,ROW_Y+i*ROW_STEP,analog_staged[i]?"ON":"OFF",alpha,0);
         }
     } else for(i=0;i<ACTION_COUNT;++i) {
-        if(button_line==i) rect(94,44+i*15,452,14,alpha,1);
         duplicate=conflict(i);
-        line(104,45+i*15,action_names[i],alpha,duplicate?2:button_line==i);
+        line(ROW_X,ROW_Y+i*ROW_STEP,action_names[i],alpha,duplicate?2:0);
         index=choice_index(staged[i]);
-        if(duplicate) line(350,45+i*15,"!",alpha,2);
-        line(370,45+i*15,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:button_line==i);
+        if(duplicate) line(VALUE_X-20,ROW_Y+i*ROW_STEP,"!",alpha,2);
+        line(VALUE_X,ROW_Y+i*ROW_STEP,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
     }
-    if(button_line==rows-1) rect(94,134,452,14,alpha,1);
-    line(104,135,"Restore defaults (Cross)",alpha,button_line==rows-1);
-    line(104,153,"Left / Right: change   Up / Down: select",alpha,0);
-    line(104,166,"Circle: apply   Triangle: cancel",alpha,0);
-    if(tab==TAB_ANALOG) line(104,179,"Analog settings: session only",alpha,0);
-    else line(104,179,"START: Pause   D-pad: reserved",alpha,0);
-    if(!valid(staged)) line(104,192,"Duplicate buttons - resolve before apply",alpha,2);
-    else if(repaired) line(104,192,"Old or invalid layout - defaults loaded",alpha,1);
+    line(ROW_X,ROW_Y+6*ROW_STEP,"Restore defaults",alpha,0);
+    if(!valid(staged)) line(ROW_X,164,"Duplicate buttons - resolve before apply",alpha,2);
+    else if(repaired) line(ROW_X,164,"Old or invalid layout - defaults loaded",alpha,1);
+    else if(tab==TAB_ANALOG) line(ROW_X,164,"Session only   Marker = default",alpha,0);
+    else line(ROW_X,164,"START: Pause   D-pad: reserved",alpha,0);
+    footer(alpha);
     MenuText_SetColor(menu_draw_color);
     Menu_SetBlendMode(0);
     return 1;
