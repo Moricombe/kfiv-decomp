@@ -250,6 +250,7 @@ AUDIT_DATA_EXCEPTIONS = {
     ('.data', 0x00429090, 0x001E0016): 'unaligned value; not an ordinary R5900 instruction pointer; exact data type unverified',
     ('.data', 0x00429FC4, 0x001E0016): 'unaligned value; not an ordinary R5900 instruction pointer; exact data type unverified',
     ('.rodata', 0x00443A2C, 0x001DA9E3): 'libm e_rem_pio2.c: two_over_pi constant',
+    ('.sdata', 0x00446B18, 0x00101010): 'backdrop_shade_color[0]: RGB 0x10,0x10,0x10; Menu_DrawBackdropPlain',
 }
 
 

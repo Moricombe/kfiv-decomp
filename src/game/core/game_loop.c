@@ -533,6 +533,8 @@ void GameLoop_UpdateCamera(void) {
     Vector_Add(camera_state.position, camera_state.position, camera_state.entity_shake_offset);
 }
 
+extern void KF4Fov_Apply(f32 *matrix, int mode);
+
 /* Builds the camera matrices: the projection, world to view, and world to screen for the given mode. */
 void GameLoop_SetCameraMatrices(int projection, int mode) {
     f32 local[16];
@@ -549,6 +551,7 @@ void GameLoop_SetCameraMatrices(int projection, int mode) {
                                65535.0f);
         break;
     }
+    KF4Fov_Apply(view_screen_matrix, mode);
     translation[0] = -camera_state.position[0];
     translation[1] = -camera_state.position[1];
     translation[2] = -camera_state.position[2];
