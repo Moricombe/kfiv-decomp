@@ -29,6 +29,7 @@ extern u16 KF4Analog_Held(u16 held);
 extern u16 KF4Analog_Pressed(u16 pressed);
 extern u16 KF4Analog_LadderHeld(u16 held);
 extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look);
+extern int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed);
 
 static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
 static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
@@ -1186,83 +1187,87 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
 
     /* walking */
     movement_top_speed = top_speed;
-    if ((PAD_UP & buttons) && !(PAD_DOWN & buttons)) {
-        if (player_state.walk_speed < top_speed) {
-            player_state.walk_speed += speed_gain;
-            if (player_state.walk_speed > top_speed) {
-                player_state.walk_speed = top_speed;
-            }
-        } else if (player_state.walk_speed > top_speed) {
-            player_state.walk_speed -= speed_loss;
+    if (!KF4Analog_Move(buttons, top_speed, speed_gain, speed_loss,
+        game_status.movement_input_enabled != 0 && player_state.death_timer == 0 &&
+        (u16)player_state.timed_flags[1] == 0 && !PLAYER_IS_ON_LADDER(&player_state))) {
+        if ((PAD_UP & buttons) && !(PAD_DOWN & buttons)) {
             if (player_state.walk_speed < top_speed) {
-                player_state.walk_speed = top_speed;
+                player_state.walk_speed += speed_gain;
+                if (player_state.walk_speed > top_speed) {
+                    player_state.walk_speed = top_speed;
+                }
+            } else if (player_state.walk_speed > top_speed) {
+                player_state.walk_speed -= speed_loss;
+                if (player_state.walk_speed < top_speed) {
+                    player_state.walk_speed = top_speed;
+                }
             }
-        }
-    } else if (!(PAD_UP & buttons) && (PAD_DOWN & buttons)) {
-        backward = -top_speed;
-        if (player_state.walk_speed > backward) {
-            player_state.walk_speed -= speed_gain;
-            if (player_state.walk_speed < backward) {
-                player_state.walk_speed = backward;
-            }
-        } else if (player_state.walk_speed < backward) {
-            player_state.walk_speed += speed_loss;
+        } else if (!(PAD_UP & buttons) && (PAD_DOWN & buttons)) {
+            backward = -top_speed;
             if (player_state.walk_speed > backward) {
-                player_state.walk_speed = backward;
+                player_state.walk_speed -= speed_gain;
+                if (player_state.walk_speed < backward) {
+                    player_state.walk_speed = backward;
+                }
+            } else if (player_state.walk_speed < backward) {
+                player_state.walk_speed += speed_loss;
+                if (player_state.walk_speed > backward) {
+                    player_state.walk_speed = backward;
+                }
             }
-        }
-    } else {
-        if (player_state.walk_speed > 0.0f) {
-            player_state.walk_speed -= speed_loss;
-            if (player_state.walk_speed < 0.0f) {
-                player_state.walk_speed = 0.0f;
-            }
-        }
-        if (player_state.walk_speed < 0.0f) {
-            player_state.walk_speed += speed_loss;
+        } else {
             if (player_state.walk_speed > 0.0f) {
-                player_state.walk_speed = 0.0f;
+                player_state.walk_speed -= speed_loss;
+                if (player_state.walk_speed < 0.0f) {
+                    player_state.walk_speed = 0.0f;
+                }
+            }
+            if (player_state.walk_speed < 0.0f) {
+                player_state.walk_speed += speed_loss;
+                if (player_state.walk_speed > 0.0f) {
+                    player_state.walk_speed = 0.0f;
+                }
             }
         }
-    }
 
-    /* stepping sideways */
-    if (!(PAD_L1 & buttons) && (PAD_R1 & buttons)) {
-        if (player_state.strafe_speed < top_speed) {
-            player_state.strafe_speed += speed_gain;
-            if (player_state.strafe_speed > top_speed) {
-                player_state.strafe_speed = top_speed;
-            }
-        } else if (player_state.strafe_speed > top_speed) {
-            player_state.strafe_speed -= speed_loss;
+        /* stepping sideways */
+        if (!(PAD_L1 & buttons) && (PAD_R1 & buttons)) {
             if (player_state.strafe_speed < top_speed) {
-                player_state.strafe_speed = top_speed;
+                player_state.strafe_speed += speed_gain;
+                if (player_state.strafe_speed > top_speed) {
+                    player_state.strafe_speed = top_speed;
+                }
+            } else if (player_state.strafe_speed > top_speed) {
+                player_state.strafe_speed -= speed_loss;
+                if (player_state.strafe_speed < top_speed) {
+                    player_state.strafe_speed = top_speed;
+                }
             }
-        }
-    } else if ((PAD_L1 & buttons) && !(PAD_R1 & buttons)) {
-        backward = -top_speed;
-        if (player_state.strafe_speed > backward) {
-            player_state.strafe_speed -= speed_gain;
-            if (player_state.strafe_speed < backward) {
-                player_state.strafe_speed = backward;
-            }
-        } else if (player_state.strafe_speed < backward) {
-            player_state.strafe_speed += speed_loss;
+        } else if ((PAD_L1 & buttons) && !(PAD_R1 & buttons)) {
+            backward = -top_speed;
             if (player_state.strafe_speed > backward) {
-                player_state.strafe_speed = backward;
+                player_state.strafe_speed -= speed_gain;
+                if (player_state.strafe_speed < backward) {
+                    player_state.strafe_speed = backward;
+                }
+            } else if (player_state.strafe_speed < backward) {
+                player_state.strafe_speed += speed_loss;
+                if (player_state.strafe_speed > backward) {
+                    player_state.strafe_speed = backward;
+                }
             }
-        }
-    } else {
-        if (player_state.strafe_speed > 0.0f) {
-            player_state.strafe_speed -= speed_loss;
-            if (player_state.strafe_speed < 0.0f) {
-                player_state.strafe_speed = 0.0f;
-            }
-        }
-        if (player_state.strafe_speed < 0.0f) {
-            player_state.strafe_speed += speed_loss;
+        } else {
             if (player_state.strafe_speed > 0.0f) {
-                player_state.strafe_speed = 0.0f;
+                player_state.strafe_speed -= speed_loss;
+                if (player_state.strafe_speed < 0.0f) {
+                    player_state.strafe_speed = 0.0f;
+                }
+            }
+            if (player_state.strafe_speed < 0.0f) {
+                player_state.strafe_speed += speed_loss;
+                if (player_state.strafe_speed > 0.0f) {
+                    player_state.strafe_speed = 0.0f;
+                }
             }
         }
     }

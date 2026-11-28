@@ -25,18 +25,20 @@ typedef struct { f32 x, y; } AnalogStick;
  * are stored in hundredths, deadzones in percent, invert as 0/1.
  * This phase is session-only; Memory Card is deliberately unchanged.
  * Row order is the public settings API shared with keyconfig.c. */
-#define ANALOG_SETTING_COUNT 6
+#define ANALOG_SETTING_COUNT 8
 #define SET_X_SPEED 0
 #define SET_Y_SPEED 1
 #define SET_LS_DZ 2
 #define SET_RS_DZ 3
 #define SET_CURVE 4
 #define SET_INVERT 5
-static const int setting_defaults[ANALOG_SETTING_COUNT] = {200,200,15,15,135,0};
-static const int setting_min[ANALOG_SETTING_COUNT] = {50,50,0,0,50,0};
-static const int setting_max[ANALOG_SETTING_COUNT] = {500,500,30,30,300,1};
-static const int setting_step[ANALOG_SETTING_COUNT] = {25,25,1,1,5,1};
-static int settings[ANALOG_SETTING_COUNT] = {200,200,15,15,135,0};
+#define SET_ACCEL 6
+#define SET_DECEL 7
+static const int setting_defaults[ANALOG_SETTING_COUNT] = {200,200,15,15,135,0,200,200};
+static const int setting_min[ANALOG_SETTING_COUNT] = {50,50,0,0,50,0,50,50};
+static const int setting_max[ANALOG_SETTING_COUNT] = {500,500,30,30,300,1,400,400};
+static const int setting_step[ANALOG_SETTING_COUNT] = {25,25,1,1,5,1,25,25};
+static int settings[ANALOG_SETTING_COUNT] = {200,200,15,15,135,0,200,200};
 
 int KF4Analog_DefaultSetting(int row) {
     return row>=0 && row<ANALOG_SETTING_COUNT ? setting_defaults[row] : 0;
@@ -1340,6 +1342,46 @@ static AnalogStick walk_for(AnalogStick left, f32 top) {
     return out;
 }
 
+/* Retail converts its two speed fields to actual displacement by multiplying
+ * each axis by its absolute share of the raw vector length. Work in actual
+ * local displacement space (x = right, y = forward), not raw speed space. */
+static AnalogStick movement_decode(f32 strafe, f32 walk) {
+    AnalogStick v;
+    f32 m = sqrtf(strafe*strafe + walk*walk);
+    v.x = v.y = 0.0f;
+    if (m > 0.0f) {
+        v.x = strafe * (analog_abs(strafe) / m);
+        v.y = walk * (analog_abs(walk) / m);
+    }
+    return v;
+}
+static AnalogStick movement_encode(AnalogStick v) {
+    /* walk_for expects stick Y (positive = back). */
+    v.y = -v.y;
+    return walk_for(v, 1.0f);
+}
+static AnalogStick movement_approach(AnalogStick current, AnalogStick target,
+                                    f32 gain, f32 loss) {
+    f32 cm2, tm2, dx, dy, distance, step;
+    cm2 = current.x*current.x + current.y*current.y;
+    tm2 = target.x*target.x + target.y*target.y;
+    /* A reversal first brakes to zero; the next frame accelerates forward.
+     * A target of smaller magnitude also uses the braking rate. */
+    if (current.x*target.x + current.y*target.y < 0.0f) {
+        target.x = target.y = 0.0f;
+        tm2 = 0.0f;
+    }
+    step = tm2 < cm2 ? loss : gain;
+    dx = target.x-current.x;
+    dy = target.y-current.y;
+    distance = sqrtf(dx*dx + dy*dy);
+    if (distance <= step || distance == 0.0f) return target;
+    if (step <= 0.0f) return current;
+    current.x += dx * (step/distance);
+    current.y += dy * (step/distance);
+    return current;
+}
+
 static u16 axis_bits(f32 value, u16 negative, u16 positive) {
     return value < 0.0f ? negative : value > 0.0f ? positive : 0;
 }
@@ -1429,16 +1471,39 @@ u16 KF4Analog_LadderHeld(u16 held) {
     return held & (u16)~(remove & (u16)~physical_held & (u16)~chosen);
 }
 
-/* Called after retail speed logic, BEFORE camera integration and collisions. */
+/* Replace only the retail walking/strafe ramp for live analog movement.
+ * No extra velocity state: map changes, ladder code and StopWalking can
+ * still reset the authoritative retail fields. Keep stock blocked/digital
+ * paths and environmental speed_loss (also used for floor push) untouched. */
+int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed) {
+    AnalogStick current, target, next;
+    if (!active || !allowed) return 0;
+    target.x = target.y = 0.0f;
+    if (top_speed <= 0.0f) {
+        player_state.walk_speed = player_state.strafe_speed = 0.0f;
+        return 1;
+    }
+    current = movement_decode(player_state.strafe_speed, player_state.walk_speed);
+    if (axis_bits(left.x,PAD_L1,PAD_R1) & buttons) target.x = left.x*top_speed;
+    if (axis_bits(left.y,PAD_UP,PAD_DOWN) & buttons) target.y = -left.y*top_speed;
+    /* If a nonzero input axis was explicitly stripped by a legality mask,
+     * don't move on that axis via the custom ramp. Neutral axes can coast. */
+    if (left.x != 0.0f && !(axis_bits(left.x,PAD_L1,PAD_R1) & buttons)) current.x = 0.0f;
+    if (left.y != 0.0f && !(axis_bits(left.y,PAD_UP,PAD_DOWN) & buttons)) current.y = 0.0f;
+    next = movement_approach(current, target,
+        gain * ((f32)settings[SET_ACCEL]/100.0f),
+        loss * ((f32)settings[SET_DECEL]/100.0f));
+    next = movement_encode(next);
+    player_state.strafe_speed = next.x;
+    player_state.walk_speed = next.y;
+    return 1;
+}
+
+/* Camera path is unchanged; called BEFORE integration and collisions. */
 void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look) {
-    AnalogStick walk;
     u16 driven;
+    (void)top_speed;
     if (!active) return;
-    walk = walk_for(left, top_speed);
-    if (left.y != 0.0f && (buttons & (PAD_UP | PAD_DOWN)))
-        player_state.walk_speed = walk.y;
-    if (left.x != 0.0f && (buttons & (PAD_L1 | PAD_R1)))
-        player_state.strafe_speed = walk.x;
     player_state.turn_speed = view_speed(right.x, top_turn * ((f32)settings[SET_X_SPEED] / 100.0f), player_state.turn_speed,
         PAD_LEFT | PAD_RIGHT, buttons, DROVE_TURN, &drove_view);
     /* Do not interfere with retail camera levelling. */

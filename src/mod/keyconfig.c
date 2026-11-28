@@ -15,7 +15,8 @@
 #define CHOICE_COUNT 11
 #define RESET_ROW ACTION_COUNT
 #define ROW_COUNT (ACTION_COUNT + 1)
-#define ANALOG_COUNT 6
+#define ANALOG_COUNT 8
+#define ANALOG_INVERT_ROW 5
 #define ANALOG_RESET_ROW ANALOG_COUNT
 #define TAB_BUTTONS 0
 #define TAB_ANALOG 1
@@ -27,7 +28,8 @@ extern void KF4Analog_SetSetting(int row,int value);
 
 static const char *const analog_names[ANALOG_COUNT] = {
     "Camera X Speed", "Camera Y Speed", "Left Stick Deadzone",
-    "Right Stick Deadzone", "Camera Response Curve", "Invert Y Axis"
+    "Right Stick Deadzone", "Camera Response Curve", "Invert Y Axis",
+    "Movement Acceleration", "Movement Deceleration"
 };
 static int analog_staged[ANALOG_COUNT];
 static int tab, tab_rows[2];
@@ -37,6 +39,10 @@ static int tab, tab_rows[2];
 #define ROW_X 116
 #define VALUE_X 362
 #define FOOT_Y 202
+/* Two extra rows; retain the stock panel and Buttons layout. */
+static int row_y(int row) {
+    return tab==TAB_ANALOG ? 53+row*12 : ROW_Y+row*ROW_STEP;
+}
 #ifdef KF4_KEYCONFIG_HOST_TEST
 #define SPRITE_OWNER(p) ((long)(p))
 #else
@@ -229,15 +235,15 @@ static void footer(int alpha) {
     place_sprite(key_part(16),359,FOOT_Y,alpha);
     line(385,FOOT_Y,"Cancel",alpha,0);
     place_sprite(key_part(15),465,FOOT_Y,alpha);
-    line(491,FOOT_Y,"Reset",alpha,button_line==6);
+    line(491,FOOT_Y,"Reset",alpha,button_line==(tab==TAB_ANALOG ? ANALOG_RESET_ROW : RESET_ROW));
 }
 /* 0..127 follows MenuSprite_SizeToLevel exactly (one pixel per unit).
  * Normalise each setting across its own range, including nonzero minima. */
 static int bar_level(int row,int value) {
     int lo,hi;
-    if(row<0 || row>=5) return 0;
+    if(row<0 || row>=ANALOG_COUNT || row==ANALOG_INVERT_ROW) return 0;
     lo=(row==2 || row==3)?0:50;
-    hi=row<2?500:(row<4?30:300);
+    hi=row<2?500:(row<4?30:(row==4?300:400));
     if(value<lo) value=lo;
     if(value>hi) value=hi;
     return ((value-lo)*127+(hi-lo)/2)/(hi-lo);
@@ -315,13 +321,13 @@ int KF4KeyConfig_Frame(void) {
     title(alpha);
     line(266,12,"L1 Buttons",alpha,tab==TAB_BUTTONS);
     line(422,12,"Analog R1",alpha,tab==TAB_ANALOG);
-    cursor(ROW_Y+button_line*ROW_STEP,alpha);
+    cursor(row_y(button_line),alpha);
     if(tab==TAB_ANALOG) {
         volume=volume_template();
         for(i=0;i<ANALOG_COUNT;++i) {
-            line(ROW_X,ROW_Y+i*ROW_STEP,analog_names[i],alpha,0);
-            if(i<5) slider_bar(i,ROW_Y+i*ROW_STEP,alpha,volume);
-            else line(VALUE_X,ROW_Y+i*ROW_STEP,analog_staged[i]?"ON":"OFF",alpha,0);
+            line(ROW_X,row_y(i),analog_names[i],alpha,0);
+            if(i!=ANALOG_INVERT_ROW) slider_bar(i,row_y(i),alpha,volume);
+            else line(VALUE_X,row_y(i),analog_staged[i]?"ON":"OFF",alpha,0);
         }
     } else for(i=0;i<ACTION_COUNT;++i) {
         duplicate=conflict(i);
@@ -330,7 +336,7 @@ int KF4KeyConfig_Frame(void) {
         if(duplicate) line(VALUE_X-20,ROW_Y+i*ROW_STEP,"!",alpha,2);
         line(VALUE_X,ROW_Y+i*ROW_STEP,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
     }
-    line(ROW_X,ROW_Y+6*ROW_STEP,"Restore defaults",alpha,0);
+    line(ROW_X,row_y(rows-1),"Restore defaults",alpha,0);
     if(!valid(staged)) line(ROW_X,164,"Duplicate buttons - resolve before apply",alpha,2);
     else if(repaired) line(ROW_X,164,"Old or invalid layout - defaults loaded",alpha,1);
     else if(tab==TAB_ANALOG) line(ROW_X,164,"Session only   Marker = default",alpha,0);
