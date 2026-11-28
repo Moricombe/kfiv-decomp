@@ -1,5 +1,5 @@
 /* KFIV Enhanced: native Controls screen, no runtime hooks.
- * Six actions use existing saved u16 fields. START and D-pad are reserved.
+ * Seven actions use six retail fields and a separate Run binding. START and D-pad are reserved.
  * The stock menu owns screen transitions, DMA, font and framebuffer state.
  */
 #ifndef KF4_KEYCONFIG_HOST_TEST
@@ -11,7 +11,7 @@
 #include "sound/sound_game.h"
 #endif
 
-#define ACTION_COUNT 6
+#define ACTION_COUNT 7
 #define CHOICE_COUNT 11
 #define RESET_ROW ACTION_COUNT
 #define ROW_COUNT (ACTION_COUNT + 1)
@@ -21,6 +21,7 @@
 #define TAB_BUTTONS 0
 #define TAB_ANALOG 1
 
+extern u16 kf4_run_button;
 extern int KF4Analog_DefaultSetting(int row);
 extern int KF4Analog_GetSetting(int row);
 extern int KF4Analog_AdjustSetting(int row,int value,int direction);
@@ -35,7 +36,7 @@ static int analog_staged[ANALOG_COUNT];
 static int tab, tab_rows[2];
 /* UI coordinates are the stock 640 x 224 field, not emulator pixels. */
 #define ROW_Y 57
-#define ROW_STEP 15
+#define ROW_STEP 13
 #define ROW_X 116
 #define VALUE_X 362
 #define FOOT_Y 202
@@ -61,10 +62,10 @@ static void select_tab(int next) {
 }
 static u16 *const bindings[ACTION_COUNT] = {
     &attack_button, &magic_button, &step_left_button,
-    &action_button, &shortcut_button, &menu_button
+    &kf4_run_button, &action_button, &shortcut_button, &menu_button
 };
 static const u16 defaults[ACTION_COUNT] = {
-    PAD_R1, PAD_R2, PAD_L1, PAD_CROSS, PAD_SQUARE, PAD_CIRCLE
+    PAD_R1, PAD_R2, PAD_L1, PAD_L3, PAD_CROSS, PAD_SQUARE, PAD_CIRCLE
 };
 static const u16 choices[CHOICE_COUNT] = {
     PAD_L1, PAD_L2, PAD_R1, PAD_R2, PAD_CROSS, PAD_SQUARE,
@@ -74,7 +75,7 @@ static const char *const choice_names[CHOICE_COUNT] = {
     "L1", "L2", "R1", "R2", "Cross", "Square", "Triangle", "Circle", "Select", "L3", "R3"
 };
 static const char *const action_names[ACTION_COUNT] = {
-    "Attack", "Magic", "Dash", "Interact", "Item use", "Inventory"
+    "Attack", "Magic", "Dash", "Run Mode", "Interact", "Item use", "Inventory"
 };
 static u16 staged[ACTION_COUNT];
 static int repaired;
@@ -331,21 +332,16 @@ int KF4KeyConfig_Frame(void) {
         }
     } else for(i=0;i<ACTION_COUNT;++i) {
         duplicate=conflict(i);
-        line(ROW_X,ROW_Y+i*ROW_STEP,action_names[i],alpha,duplicate?2:0);
+        line(ROW_X,row_y(i),action_names[i],alpha,duplicate?2:0);
         index=choice_index(staged[i]);
-        if(duplicate) line(VALUE_X-20,ROW_Y+i*ROW_STEP,"!",alpha,2);
-        line(VALUE_X,ROW_Y+i*ROW_STEP,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
+        if(duplicate) line(VALUE_X-20,row_y(i),"!",alpha,2);
+        line(VALUE_X,row_y(i),index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
     }
     line(ROW_X,row_y(rows-1),"Restore defaults",alpha,0);
     if(!valid(staged)) line(ROW_X,164,"Duplicate buttons - resolve before apply",alpha,2);
     else if(repaired) line(ROW_X,164,"Old or invalid layout - defaults loaded",alpha,1);
     else if(tab==TAB_ANALOG) line(ROW_X,164,"Marker = default",alpha,0);
-    else {
-        int i;
-        for(i=0;i<ACTION_COUNT;++i) if(staged[i]==PAD_L3) break;
-        if(i<ACTION_COUNT) line(ROW_X,164,"L3 assigned - Run Mode disabled",alpha,2);
-        else line(ROW_X,164,"L3: Run Mode   START: Pause",alpha,0);
-    }
+    else line(ROW_X,164,"START: Pause   D-pad: Reserved",alpha,0);
     footer(alpha);
     MenuText_SetColor(menu_draw_color);
     Menu_SetBlendMode(0);

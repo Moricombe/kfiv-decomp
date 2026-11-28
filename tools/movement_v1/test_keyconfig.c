@@ -83,6 +83,15 @@ int main(void){int row,i,j,dir;u16 before[ACTION_COUNT];
     }
     assert(valid(staged));
  }
+ /* Run Mode row has its own setting; apply, cancel, reset and geometry. */
+ assert(ACTION_COUNT==7 && bindings[3]==&kf4_run_button && defaults[3]==PAD_L3);
+ set_defaults();begin();for(i=0;i<3;i++)frame(PAD_DOWN);
+ assert(button_line==3);frame(PAD_RIGHT);assert(staged[3]==PAD_R3);
+ frame(PAD_TRIANGLE);assert(kf4_run_button==PAD_L3);
+ begin();for(i=0;i<3;i++)frame(PAD_DOWN);frame(PAD_RIGHT);frame(PAD_CIRCLE);
+ assert(kf4_run_button==PAD_R3);
+ begin();frame(PAD_UP);assert(button_line==RESET_ROW && row_y(RESET_ROW)<164);
+ frame(PAD_CROSS);frame(PAD_CIRCLE);assert(kf4_run_button==PAD_L3);
  set_defaults();begin();for(i=0;i<ACTION_COUNT;i++)before[i]=*bindings[i];
  frame(PAD_RIGHT);assert(staged[0]==PAD_R2&&staged[1]==PAD_R2);assert(!valid(staged));
  assert(conflict(0)&&conflict(1)&&!conflict(2));assert(markers==2&&red_lines>=7&&warning_lines==1);
@@ -159,4 +168,4 @@ int main(void){int row,i,j,dir;u16 before[ACTION_COUNT];
   option_part_count=0;keyconf_part_count=0;native_draws=0;cursor(57,128);title(128);panel(128);footer(128);assert(native_draws==0);
   option_parts=NULL;keyconf_parts=NULL;
  }
- assert(lines>0);puts("Controls UI v3: mapping, analog tabs, exact sprite indices, stock System passthrough OK");return 0;}
+ assert(lines>0);puts("Controls UI v4: seven actions, mapping, analog tabs, exact sprite indices, stock System passthrough OK");return 0;}

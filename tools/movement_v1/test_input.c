@@ -22,7 +22,7 @@ static void setup(void) {
     pad_state.type=PAD_MODE_ANALOG; fake_report.type_and_length=0x73;
     fake_report.left_stick_x=fake_report.left_stick_y=128;
     fake_report.right_stick_x=fake_report.right_stick_y=128;
-    drove_view=0; run_mode=0; run_unit=0.0f;
+    drove_view=0; run_mode=0; run_unit=0.0f; kf4_run_button=PAD_L3;
     dash_cancel(); dash_recovery=0; frame_counter=0; screen_fade.step=0; dash_sounds=deny_sounds=0;
     memset(&player_state,0,sizeof player_state);
     player_state.hp_now=100; player_state.max_weight=100;
@@ -233,6 +233,37 @@ int main(void) {
     pad_state.type=PAD_MODE_NONE;
     assert(KF4Analog_Held(pad_state.held)==0 && run_mode==0);
     run_mode=1; KF4Run_ResetPlayer(); assert(run_mode==0 && run_unit==0.0f && resets==1);
+    /* All eleven remaps, including buttons formerly used for other actions.
+     * Swap the old owner to L3 to retain a valid layout. Raw edges only. */
+    {
+        static const u16 legal[]={PAD_L1,PAD_L2,PAD_R1,PAD_R2,PAD_CROSS,PAD_SQUARE,
+            PAD_TRIANGLE,PAD_CIRCLE,PAD_SELECT,PAD_L3,PAD_R3};
+        u16 *owners[]={&attack_button,&magic_button,&step_left_button,&action_button,&shortcut_button,&menu_button};
+        unsigned i,j;
+        for(i=0;i<sizeof(legal)/sizeof(legal[0]);++i) {
+            setup(); kf4_run_button=legal[i];
+            for(j=0;j<6;++j) if(*owners[j]==legal[i]) *owners[j]=PAD_L3;
+            fake_report.left_stick_y=1;
+            pad_state.pressed=pad_state.held=legal[i];
+            assert(!(KF4Analog_Held(pad_state.held)&PAD_L3) && !run_mode);
+            fake_report.held=fake_report.pressed=legal[i];
+            assert((KF4Analog_Held(pad_state.held)&PAD_L3) && run_mode && !dash_ticks);
+            assert(!KF4Analog_Pressed(pad_state.pressed));
+            fake_report.pressed=pad_state.pressed=0;
+            assert((KF4Analog_Held(pad_state.held)&PAD_L3) && run_mode);
+            fake_report.pressed=pad_state.pressed=legal[i];
+            assert(!(KF4Analog_Held(pad_state.held)&PAD_L3) && !run_mode);
+            attack_button=PAD_R1;magic_button=PAD_R2;step_left_button=PAD_L1;
+            action_button=PAD_CROSS;shortcut_button=PAD_SQUARE;menu_button=PAD_CIRCLE;
+        }
+        setup(); kf4_run_button=PAD_START;
+        fake_report.pressed=pad_state.pressed=PAD_START;
+        assert(!KF4Analog_Held(0) && !run_mode);
+        setup(); kf4_run_button=PAD_UP;
+        fake_report.pressed=pad_state.pressed=PAD_UP;
+        assert(!KF4Analog_Held(0) && !run_mode);
+        puts("Controls v4: all 11 Run remaps, physical-edge isolation, reserved buttons and no duplicate action OK");
+    }
     /* Check every possible stick position for three deadzones and both
      * run modes. The retail flag is simulated as accepted or refused. */
     {

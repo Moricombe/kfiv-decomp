@@ -1,0 +1,320 @@
+--- a/src/mod/analog.c
++++ b/src/mod/analog.c
+@@ -18,6 +18,13 @@
+ #include "map/map.h"
+ #include "sound/sound_game.h"
+ #include <math.h>
++#endif
++
++/* Separate physical Run binding; no retail input globals are repurposed. */
++#ifdef KF4_ANALOG_HOST_TEST
++u16 kf4_run_button = 0x0002; /* PAD_L3 */
++#else
++u16 kf4_run_button = PAD_L3;
+ #endif
+ 
+ #define CURVE_STEPS 256
+@@ -779,11 +786,15 @@
+     Player_ResetForNewGame();
+ }
+ 
+-/* L3 is temporarily fixed for this isolated phase. A previously saved L3
+- * action is never stolen or fired simultaneously with the run toggle. */
++/* Defensive guard for invalid live layouts. Normal UI/save paths validate
++ * all seven bindings before publishing them. */
+ static int run_button_free(void) {
+-    return !((attack_button | magic_button | step_left_button | action_button |
+-              shortcut_button | menu_button) & PAD_L3);
++    u16 b = kf4_run_button;
++    return b && !(b & (b-1)) &&
++        (b & (PAD_L1|PAD_L2|PAD_R1|PAD_R2|PAD_CROSS|PAD_SQUARE|
++              PAD_TRIANGLE|PAD_CIRCLE|PAD_SELECT|PAD_L3|PAD_R3)) &&
++        !((attack_button | magic_button | step_left_button | action_button |
++              shortcut_button | menu_button) & b);
+ }
+ static int run_input_allowed(void) {
+     return game_status.player_control != 0 && game_status.movement_input_enabled != 0 &&
+@@ -903,7 +914,7 @@
+         run_mode = 0;
+     } else if (run_input_allowed()) {
+         /* Pad edges are physical; synthetic stick bits cannot toggle. */
+-        if ((pad_state.pressed & report->pressed & PAD_L3) &&
++        if ((pad_state.pressed & report->pressed & kf4_run_button) &&
+             !(pad_state.pressed & PAD_START) && !(physical_pressed & PAD_CIRCLE)) {
+             run_mode = !run_mode;
+         }
+--- a/src/mod/keyconfig.c
++++ b/src/mod/keyconfig.c
+@@ -1,5 +1,5 @@
+ /* KFIV Enhanced: native Controls screen, no runtime hooks.
+- * Six actions use existing saved u16 fields. START and D-pad are reserved.
++ * Seven actions use six retail fields and a separate Run binding. START and D-pad are reserved.
+  * The stock menu owns screen transitions, DMA, font and framebuffer state.
+  */
+ #ifndef KF4_KEYCONFIG_HOST_TEST
+@@ -11,7 +11,7 @@
+ #include "sound/sound_game.h"
+ #endif
+ 
+-#define ACTION_COUNT 6
++#define ACTION_COUNT 7
+ #define CHOICE_COUNT 11
+ #define RESET_ROW ACTION_COUNT
+ #define ROW_COUNT (ACTION_COUNT + 1)
+@@ -21,6 +21,7 @@
+ #define TAB_BUTTONS 0
+ #define TAB_ANALOG 1
+ 
++extern u16 kf4_run_button;
+ extern int KF4Analog_DefaultSetting(int row);
+ extern int KF4Analog_GetSetting(int row);
+ extern int KF4Analog_AdjustSetting(int row,int value,int direction);
+@@ -35,7 +36,7 @@
+ static int tab, tab_rows[2];
+ /* UI coordinates are the stock 640 x 224 field, not emulator pixels. */
+ #define ROW_Y 57
+-#define ROW_STEP 15
++#define ROW_STEP 13
+ #define ROW_X 116
+ #define VALUE_X 362
+ #define FOOT_Y 202
+@@ -61,10 +62,10 @@
+ }
+ static u16 *const bindings[ACTION_COUNT] = {
+     &attack_button, &magic_button, &step_left_button,
+-    &action_button, &shortcut_button, &menu_button
++    &kf4_run_button, &action_button, &shortcut_button, &menu_button
+ };
+ static const u16 defaults[ACTION_COUNT] = {
+-    PAD_R1, PAD_R2, PAD_L1, PAD_CROSS, PAD_SQUARE, PAD_CIRCLE
++    PAD_R1, PAD_R2, PAD_L1, PAD_L3, PAD_CROSS, PAD_SQUARE, PAD_CIRCLE
+ };
+ static const u16 choices[CHOICE_COUNT] = {
+     PAD_L1, PAD_L2, PAD_R1, PAD_R2, PAD_CROSS, PAD_SQUARE,
+@@ -74,7 +75,7 @@
+     "L1", "L2", "R1", "R2", "Cross", "Square", "Triangle", "Circle", "Select", "L3", "R3"
+ };
+ static const char *const action_names[ACTION_COUNT] = {
+-    "Attack", "Magic", "Dash", "Interact", "Item use", "Inventory"
++    "Attack", "Magic", "Dash", "Run Mode", "Interact", "Item use", "Inventory"
+ };
+ static u16 staged[ACTION_COUNT];
+ static int repaired;
+@@ -331,21 +332,16 @@
+         }
+     } else for(i=0;i<ACTION_COUNT;++i) {
+         duplicate=conflict(i);
+-        line(ROW_X,ROW_Y+i*ROW_STEP,action_names[i],alpha,duplicate?2:0);
++        line(ROW_X,row_y(i),action_names[i],alpha,duplicate?2:0);
+         index=choice_index(staged[i]);
+-        if(duplicate) line(VALUE_X-20,ROW_Y+i*ROW_STEP,"!",alpha,2);
+-        line(VALUE_X,ROW_Y+i*ROW_STEP,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
++        if(duplicate) line(VALUE_X-20,row_y(i),"!",alpha,2);
++        line(VALUE_X,row_y(i),index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:0);
+     }
+     line(ROW_X,row_y(rows-1),"Restore defaults",alpha,0);
+     if(!valid(staged)) line(ROW_X,164,"Duplicate buttons - resolve before apply",alpha,2);
+     else if(repaired) line(ROW_X,164,"Old or invalid layout - defaults loaded",alpha,1);
+     else if(tab==TAB_ANALOG) line(ROW_X,164,"Marker = default",alpha,0);
+-    else {
+-        int i;
+-        for(i=0;i<ACTION_COUNT;++i) if(staged[i]==PAD_L3) break;
+-        if(i<ACTION_COUNT) line(ROW_X,164,"L3 assigned - Run Mode disabled",alpha,2);
+-        else line(ROW_X,164,"L3: Run Mode   START: Pause",alpha,0);
+-    }
++    else line(ROW_X,164,"START: Pause   D-pad: Reserved",alpha,0);
+     footer(alpha);
+     MenuText_SetColor(menu_draw_color);
+     Menu_SetBlendMode(0);
+--- a/src/mod/save_settings.c
++++ b/src/mod/save_settings.c
+@@ -1,4 +1,4 @@
+-/* KF IV USA Enhanced save extension v1. No heap allocation or card I/O.
++/* KF IV USA Enhanced save extension v2 (reads v1). No heap allocation or card I/O.
+  * The stock writer clears the image before this call and generates the
+  * inner checksums afterwards. The stock MC writer covers the whole payload.
+  * All offsets refer to the decoded image, NOT the checked MC file. */
+@@ -11,10 +11,13 @@
+ #define SAVE_STATE 0x14080
+ #define EXT_OFFSET 0x14304
+ #define EXT_SIZE 64
+-#define ACTION_COUNT 6
++#define LEGACY_ACTION_COUNT 6
++#define RUN_OFFSET 42
++#define EXT_VERSION 2
+ #define ANALOG_COUNT 8
+ #define ALLOWED (PAD_L1|PAD_L2|PAD_R1|PAD_R2|PAD_CROSS|PAD_SQUARE|PAD_TRIANGLE|PAD_CIRCLE|PAD_SELECT|PAD_L3|PAD_R3)
+ 
++extern u16 kf4_run_button;
+ extern int KF4Analog_DefaultSetting(int row);
+ extern int KF4Analog_GetSetting(int row);
+ extern int KF4Analog_AdjustSetting(int row,int value,int direction);
+@@ -28,7 +31,7 @@
+     PAD_UP,PAD_DOWN,PAD_RIGHT,PAD_LEFT,PAD_R1,PAD_L1,PAD_L2,PAD_R2,
+     PAD_SQUARE,PAD_TRIANGLE,PAD_CROSS,PAD_CIRCLE,PAD_SELECT,PAD_START
+ };
+-static u16 *const actions[ACTION_COUNT] = {
++static u16 *const actions[LEGACY_ACTION_COUNT] = {
+     &attack_button,&magic_button,&step_left_button,&action_button,&shortcut_button,&menu_button
+ };
+ static const u8 signature[4] = {'K','F','4','E'};
+@@ -48,10 +51,10 @@
+     }
+     return c^0xffffffffU;
+ }
+-static int valid_values(const u8 *p) {
++static int valid_values(const u8 *p, unsigned version) {
+     unsigned used=0,v;
+     int i;
+-    for(i=0;i<ACTION_COUNT;++i) {
++    for(i=0;i<LEGACY_ACTION_COUNT;++i) {
+         v=get16(p+12+2*i);
+         if(!v || (v&(v-1)) || (v&~(unsigned)ALLOWED) || (used&v)) return 0;
+         used|=v;
+@@ -61,18 +64,27 @@
+         if(KF4Analog_AdjustSetting(i,(int)v,0)!=(int)v) return 0;
+     }
+     if(p[40]<60 || p[40]>90) return 0;
+-    for(i=41;i<EXT_SIZE;++i) if(p[i]) return 0;
++    if(version==2) {
++        v=get16(p+RUN_OFFSET);
++        if(!v || (v&(v-1)) || (v&~(unsigned)ALLOWED) || (used&v)) return 0;
++        if(p[41]) return 0;
++        for(i=44;i<EXT_SIZE;++i) if(p[i]) return 0;
++    } else {
++        for(i=41;i<EXT_SIZE;++i) if(p[i]) return 0;
++    }
+     return 1;
+ }
+ static int valid_record(const u8 *p) {
+     int i;
++    unsigned version=get16(p+4);
+     for(i=0;i<4;++i) if(p[i]!=signature[i]) return 0;
+-    return get16(p+4)==1 && get16(p+6)==EXT_SIZE &&
+-           get32(p+8)==record_crc(p) && valid_values(p);
++    return (version==1 || version==EXT_VERSION) && get16(p+6)==EXT_SIZE &&
++           get32(p+8)==record_crc(p) && valid_values(p,version);
+ }
+ static void reset_settings(void) {
+     int i;
+     Input_SetDefaultControls();
++    kf4_run_button=PAD_L3;
+     for(i=0;i<ANALOG_COUNT;++i) KF4Analog_SetSetting(i,KF4Analog_DefaultSetting(i));
+     KF4Fov_Set(64);
+ }
+@@ -82,17 +94,29 @@
+     for(i=0;i<14;++i) put16(image+0x20+2*i,stock[i]);
+     for(i=0;i<EXT_SIZE;++i) p[i]=0;
+     for(i=0;i<4;++i) p[i]=signature[i];
+-    put16(p+4,1); put16(p+6,EXT_SIZE);
+-    for(i=0;i<ACTION_COUNT;++i) put16(p+12+2*i,*actions[i]);
++    put16(p+4,EXT_VERSION); put16(p+6,EXT_SIZE);
++    for(i=0;i<LEGACY_ACTION_COUNT;++i) put16(p+12+2*i,*actions[i]);
+     for(i=0;i<ANALOG_COUNT;++i) put16(p+24+2*i,KF4Analog_GetSetting(i));
+     p[40]=(u8)KF4Fov_Get();
++    put16(p+RUN_OFFSET,kf4_run_button);
+     /* Never serialize an invalid profile. Leave an absent record rather
+      * than silently modify the live settings or write a partial profile. */
+-    if(!valid_values(p)) {
++    if(!valid_values(p,EXT_VERSION)) {
+         for(i=0;i<EXT_SIZE;++i) p[i]=0;
+         return;
+     }
+     put32(p+8,record_crc(p));
++}
++/* v1 had six actions; the old Run slot now means Dash. Keep every
++ * legacy assignment, prefer L3 then R3, then the remaining allowed masks. */
++static u16 migrate_run(const u8 *p) {
++    unsigned used=0, b;
++    int i;
++    for(i=0;i<LEGACY_ACTION_COUNT;++i) used|=get16(p+12+2*i);
++    if(!(used&PAD_L3)) return PAD_L3;
++    if(!(used&PAD_R3)) return PAD_R3;
++    for(b=1;b<=0x8000U;b<<=1) if((b&ALLOWED) && !(used&b)) return (u16)b;
++    return PAD_L3; /* unreachable for a validated six-action record */
+ }
+ void KF4Save_ReadSettings(const u8 *image) {
+     const u8 *p=image+EXT_OFFSET;
+@@ -101,7 +125,8 @@
+      * loading a retail/older Enhanced save or an unknown record version. */
+     reset_settings();
+     if(get32(image)!=SAVE_PAYLOAD || get32(image+4)!=SAVE_STATE || !valid_record(p)) return;
+-    for(i=0;i<ACTION_COUNT;++i) *actions[i]=(u16)get16(p+12+2*i);
++    for(i=0;i<LEGACY_ACTION_COUNT;++i) *actions[i]=(u16)get16(p+12+2*i);
+     for(i=0;i<ANALOG_COUNT;++i) KF4Analog_SetSetting(i,get16(p+24+2*i));
+     KF4Fov_Set(p[40]);
++    kf4_run_button=get16(p+4)==1 ? migrate_run(p) : (u16)get16(p+RUN_OFFSET);
+ }
+--- a/tools/movement_v1/test_input.c
++++ b/tools/movement_v1/test_input.c
+@@ -22,7 +22,7 @@
+     pad_state.type=PAD_MODE_ANALOG; fake_report.type_and_length=0x73;
+     fake_report.left_stick_x=fake_report.left_stick_y=128;
+     fake_report.right_stick_x=fake_report.right_stick_y=128;
+-    drove_view=0; run_mode=0; run_unit=0.0f;
++    drove_view=0; run_mode=0; run_unit=0.0f; kf4_run_button=PAD_L3;
+     dash_cancel(); dash_recovery=0; frame_counter=0; screen_fade.step=0; dash_sounds=deny_sounds=0;
+     memset(&player_state,0,sizeof player_state);
+     player_state.hp_now=100; player_state.max_weight=100;
+@@ -233,6 +233,37 @@
+     pad_state.type=PAD_MODE_NONE;
+     assert(KF4Analog_Held(pad_state.held)==0 && run_mode==0);
+     run_mode=1; KF4Run_ResetPlayer(); assert(run_mode==0 && run_unit==0.0f && resets==1);
++    /* All eleven remaps, including buttons formerly used for other actions.
++     * Swap the old owner to L3 to retain a valid layout. Raw edges only. */
++    {
++        static const u16 legal[]={PAD_L1,PAD_L2,PAD_R1,PAD_R2,PAD_CROSS,PAD_SQUARE,
++            PAD_TRIANGLE,PAD_CIRCLE,PAD_SELECT,PAD_L3,PAD_R3};
++        u16 *owners[]={&attack_button,&magic_button,&step_left_button,&action_button,&shortcut_button,&menu_button};
++        unsigned i,j;
++        for(i=0;i<sizeof(legal)/sizeof(legal[0]);++i) {
++            setup(); kf4_run_button=legal[i];
++            for(j=0;j<6;++j) if(*owners[j]==legal[i]) *owners[j]=PAD_L3;
++            fake_report.left_stick_y=1;
++            pad_state.pressed=pad_state.held=legal[i];
++            assert(!(KF4Analog_Held(pad_state.held)&PAD_L3) && !run_mode);
++            fake_report.held=fake_report.pressed=legal[i];
++            assert((KF4Analog_Held(pad_state.held)&PAD_L3) && run_mode && !dash_ticks);
++            assert(!KF4Analog_Pressed(pad_state.pressed));
++            fake_report.pressed=pad_state.pressed=0;
++            assert((KF4Analog_Held(pad_state.held)&PAD_L3) && run_mode);
++            fake_report.pressed=pad_state.pressed=legal[i];
++            assert(!(KF4Analog_Held(pad_state.held)&PAD_L3) && !run_mode);
++            attack_button=PAD_R1;magic_button=PAD_R2;step_left_button=PAD_L1;
++            action_button=PAD_CROSS;shortcut_button=PAD_SQUARE;menu_button=PAD_CIRCLE;
++        }
++        setup(); kf4_run_button=PAD_START;
++        fake_report.pressed=pad_state.pressed=PAD_START;
++        assert(!KF4Analog_Held(0) && !run_mode);
++        setup(); kf4_run_button=PAD_UP;
++        fake_report.pressed=pad_state.pressed=PAD_UP;
++        assert(!KF4Analog_Held(0) && !run_mode);
++        puts("Controls v4: all 11 Run remaps, physical-edge isolation, reserved buttons and no duplicate action OK");
++    }
+     /* Check every possible stick position for three deadzones and both
+      * run modes. The retail flag is simulated as accepted or refused. */
+     {
+--- a/tools/movement_v1/test_keyconfig.c
++++ b/tools/movement_v1/test_keyconfig.c
+@@ -83,6 +83,15 @@
+     }
+     assert(valid(staged));
+  }
++ /* Run Mode row has its own setting; apply, cancel, reset and geometry. */
++ assert(ACTION_COUNT==7 && bindings[3]==&kf4_run_button && defaults[3]==PAD_L3);
++ set_defaults();begin();for(i=0;i<3;i++)frame(PAD_DOWN);
++ assert(button_line==3);frame(PAD_RIGHT);assert(staged[3]==PAD_R3);
++ frame(PAD_TRIANGLE);assert(kf4_run_button==PAD_L3);
++ begin();for(i=0;i<3;i++)frame(PAD_DOWN);frame(PAD_RIGHT);frame(PAD_CIRCLE);
++ assert(kf4_run_button==PAD_R3);
++ begin();frame(PAD_UP);assert(button_line==RESET_ROW && row_y(RESET_ROW)<164);
++ frame(PAD_CROSS);frame(PAD_CIRCLE);assert(kf4_run_button==PAD_L3);
+  set_defaults();begin();for(i=0;i<ACTION_COUNT;i++)before[i]=*bindings[i];
+  frame(PAD_RIGHT);assert(staged[0]==PAD_R2&&staged[1]==PAD_R2);assert(!valid(staged));
+  assert(conflict(0)&&conflict(1)&&!conflict(2));assert(markers==2&&red_lines>=7&&warning_lines==1);
+@@ -159,4 +168,4 @@
+   option_part_count=0;keyconf_part_count=0;native_draws=0;cursor(57,128);title(128);panel(128);footer(128);assert(native_draws==0);
+   option_parts=NULL;keyconf_parts=NULL;
+  }
+- assert(lines>0);puts("Controls UI v3: mapping, analog tabs, exact sprite indices, stock System passthrough OK");return 0;}
++ assert(lines>0);puts("Controls UI v4: seven actions, mapping, analog tabs, exact sprite indices, stock System passthrough OK");return 0;}

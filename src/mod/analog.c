@@ -20,6 +20,13 @@ typedef float f32;
 #include <math.h>
 #endif
 
+/* Separate physical Run binding; no retail input globals are repurposed. */
+#ifdef KF4_ANALOG_HOST_TEST
+u16 kf4_run_button = 0x0002; /* PAD_L3 */
+#else
+u16 kf4_run_button = PAD_L3;
+#endif
+
 #define CURVE_STEPS 256
 #define DROVE_TURN 1
 #define DROVE_LOOK 2
@@ -779,11 +786,15 @@ void KF4Run_ResetPlayer(void) {
     Player_ResetForNewGame();
 }
 
-/* L3 is temporarily fixed for this isolated phase. A previously saved L3
- * action is never stolen or fired simultaneously with the run toggle. */
+/* Defensive guard for invalid live layouts. Normal UI/save paths validate
+ * all seven bindings before publishing them. */
 static int run_button_free(void) {
-    return !((attack_button | magic_button | step_left_button | action_button |
-              shortcut_button | menu_button) & PAD_L3);
+    u16 b = kf4_run_button;
+    return b && !(b & (b-1)) &&
+        (b & (PAD_L1|PAD_L2|PAD_R1|PAD_R2|PAD_CROSS|PAD_SQUARE|
+              PAD_TRIANGLE|PAD_CIRCLE|PAD_SELECT|PAD_L3|PAD_R3)) &&
+        !((attack_button | magic_button | step_left_button | action_button |
+              shortcut_button | menu_button) & b);
 }
 static int run_input_allowed(void) {
     return game_status.player_control != 0 && game_status.movement_input_enabled != 0 &&
@@ -903,7 +914,7 @@ u16 KF4Analog_Held(u16 held) {
         run_mode = 0;
     } else if (run_input_allowed()) {
         /* Pad edges are physical; synthetic stick bits cannot toggle. */
-        if ((pad_state.pressed & report->pressed & PAD_L3) &&
+        if ((pad_state.pressed & report->pressed & kf4_run_button) &&
             !(pad_state.pressed & PAD_START) && !(physical_pressed & PAD_CIRCLE)) {
             run_mode = !run_mode;
         }
