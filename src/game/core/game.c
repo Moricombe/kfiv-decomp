@@ -23,6 +23,9 @@
 #include "save/save_state.h"
 #include "sound/sound.h"
 
+extern void KF4Save_WriteSettings(u8 *image);
+extern void KF4Save_ReadSettings(const u8 *image);
+
 /* spell_levels entries: 0 not learned, else the spell's level (its experience starts at 0, 50 or 150) */
 #define SPELL_LEVEL_NONE            0
 #define SPELL_LEVEL_1               1
@@ -506,20 +509,8 @@ void Game_WriteSaveImage(void) {
     *(int *)save_image = 0x15400;
     memcpy(save_cursor, &current_play_time, 8); save_cursor += 8;
     memcpy(save_cursor, game_options, 0x10); save_cursor += 0x10;
-    memcpy(save_cursor, &forward_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &back_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &turn_right_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &turn_left_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &step_right_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &step_left_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &look_down_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &look_up_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &attack_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &magic_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &action_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &menu_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &shortcut_button, 2); save_cursor += 2;
-    memcpy(save_cursor, &pause_button, 2); save_cursor += 2;
+    KF4Save_WriteSettings(save_image);
+    save_cursor += 0x1C;
     copy_size = 0xB40;
     memcpy(save_cursor, map_script_flags, copy_size); save_cursor += copy_size;
     copy_size = 0x6C0;
@@ -631,20 +622,8 @@ void Game_ReadSaveImage(void) {
     memcpy(&stored_size, save_cursor, 4); save_cursor += 4;
     memcpy(&play_time, save_cursor, 8); save_cursor += 8;
     memcpy(game_options, save_cursor, 0x10); save_cursor += 0x10;
-    memcpy(&forward_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&back_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&turn_right_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&turn_left_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&step_right_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&step_left_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&look_down_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&look_up_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&attack_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&magic_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&action_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&menu_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&shortcut_button, save_cursor, 2); save_cursor += 2;
-    memcpy(&pause_button, save_cursor, 2); save_cursor += 2;
+    KF4Save_ReadSettings(save_image);
+    save_cursor += 0x1C;
     copy_size = 0xB40;
     memcpy(map_script_flags, save_cursor, copy_size); save_cursor += copy_size;
     copy_size = 0x6C0;

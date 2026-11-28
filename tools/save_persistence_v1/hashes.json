@@ -1,0 +1,10 @@
+{
+  "src/game/core/game.c": [
+    "16be3e94bb860f69ef60756615eb349344976db2d3afc733a1101350d5209f7a",
+    "bb6309035b88a21d516ed19c02c02a7297bdace0a93f2dad10dadcf2efd44c9d"
+  ],
+  "src/mod/save_settings.c": [
+    null,
+    "de85e52f672a99c0d40ce30574567a97962bd885ccaebc42441ec954420732e9"
+  ]
+}
