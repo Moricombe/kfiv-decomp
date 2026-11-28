@@ -1,3 +1,28 @@
+# King's Field IV — PS2 Enhanced
+
+An experimental enhancement project for the original PlayStation 2 version of King's Field IV, built upon and inspired by the [Voicedrew11's decompilation](https://github.com/Voicedrew11/kfiv-decomp) and  [HolyLand PC port](https://github.com/Voicedrew11/holyland) .
+
+The goal is to bring modern controls, quality-of-life improvements, and new gameplay features to the original PS2 experience through native source-level modifications.
+
+### Features
+
+- [x] Full dual-analog controls
+- [x] Native customizable button mapping
+- [ ] Adjustable analog sensitivity and deadzones
+- [ ] HolyLand-inspired item shortcuts
+- [ ] Dash mechanic
+- [ ] Further gameplay and quality-of-life improvements
+
+Developed and tested on both PCSX2 and real PlayStation 2 hardware.
+
+**Work in progress.**
+
+All credit for the original decompilation and PC port goes to their respective developers.
+
+---
+
+
+
 # kfiv-decomp
 
 A matching decompilation of **King's Field: The Ancient City** (*King's Field IV*;
