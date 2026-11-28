@@ -362,9 +362,14 @@ def build(extended):
     old = read_elf(BASE/'kfiv.elf')
     if hashlib.sha1(rom(BASE/'kfiv.elf')).hexdigest() != EXPECTED:
         die('frozen baseline ELF is no longer retail-matching')
-    pinned_menu = os.environ.get("KF4_RETAIL_SLOTS", "0") == "1"
-    if pinned_menu and not extended:
+    slot_mode = os.environ.get("KF4_RETAIL_SLOTS", "1" if extended else "0")
+    if slot_mode not in ("0", "1"):
+        die("KF4_RETAIL_SLOTS must be 0 or 1")
+    if slot_mode == "1" and not extended:
         die("KF4_RETAIL_SLOTS requires --extended")
+    slot_units = {"src/game/ui/menu_screens.c", "src/game/core/game_loop.c",
+                  "src/game/input/input.c", "src/game/player/player_update.c",
+                  "src/game/player/magic_ladder.c", "src/game/core/game.c"}
     changed_headers = headers_hash() != m['headers']
     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
     if extra and not extended:
@@ -400,19 +405,25 @@ def build(extended):
         for n,(a,sec) in u['symbols'].items():
             if sec != '.text' and v['symbols'].get(n) != (a,sec):
                 die('retail non-text symbol changed in ' + s + ': ' + n)
-        if pinned_menu and s == 'src/game/ui/menu_screens.c':
-            from retail_slots import pin
-            fixed = str(Path(dest).with_name('menu_screens.fixed.c.o'))
+        if slot_mode == "1" and s in slot_units:
+            from retail_slots import pin, SlotOverflow
+            fixed = str(Path(dest).with_name(Path(dest).stem + '.fixed.o'))
             try:
                 pin(frozen(s), dest, Path(dest).with_suffix('.s'), fixed,
                     'build/ee-as-2.9-fill', 'tools/period_env.sh')
                 v = read_elf(fixed)
                 if shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items()):
-                    die('fixed-slot retail section/global layout differs')
+                    die('fixed-slot retail section/global layout differs: ' + s)
+            except SlotOverflow as exc:
+                print('RETAIL SLOTS OVERFLOW: ' + s + ': ' + str(exc) + '; relocating whole unit', flush=True)
+                # Only size overflow may select the existing relocation path.
+                # All verifier/assembler failures abort the build.
+                v = read_elf(dest)
             except (ValueError, OSError, KeyError, struct.error, subprocess.CalledProcessError) as exc:
-                die('fixed-slot verification failed: ' + str(exc) + '; retry without KF4_RETAIL_SLOTS')
-            objects[s] = fixed
-            continue
+                die('fixed-slot verification failed: ' + s + ': ' + str(exc) + '; retry with KF4_RETAIL_SLOTS=0')
+            else:
+                objects[s] = fixed
+                continue
         if extended and u['sections'].get('.text', (0,0))[1]:
             if u['data'].get('.text') != v['data'].get('.text') or shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items() if p[1]=='.text'):
                 moved.add(s); ranges.append(text_range(old,u)); moved_names.update(n for n,p in u['symbols'].items() if p[1]=='.text' and n in old['symbols'])

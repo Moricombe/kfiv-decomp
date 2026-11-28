@@ -1,0 +1,445 @@
+diff --git a/src/game/core/game_loop.c b/src/game/core/game_loop.c
+index 94e0510..174f3c0 100644
+--- a/src/game/core/game_loop.c
++++ b/src/game/core/game_loop.c
+@@ -533,7 +533,7 @@ void GameLoop_UpdateCamera(void) {
+     Vector_Add(camera_state.position, camera_state.position, camera_state.entity_shake_offset);
+ }
+ 
+-extern void KF4Fov_Apply(f32 *matrix, int mode);
++extern void KF4Slots_CameraTranslate(f32 *dst, f32 *src, f32 *translation, int mode);
+ 
+ /* Builds the camera matrices: the projection, world to view, and world to screen for the given mode. */
+ void GameLoop_SetCameraMatrices(int projection, int mode) {
+@@ -551,12 +551,11 @@ void GameLoop_SetCameraMatrices(int projection, int mode) {
+                                65535.0f);
+         break;
+     }
+-    KF4Fov_Apply(view_screen_matrix, mode);
+     translation[0] = -camera_state.position[0];
+     translation[1] = -camera_state.position[1];
+     translation[2] = -camera_state.position[2];
+     translation[3] = 0.0f;
+-    sceVu0TransMatrix(world_view_matrix, identity_matrix, translation);
++    KF4Slots_CameraTranslate(world_view_matrix, identity_matrix, translation, mode);
+     sceVu0RotMatrixY(world_view_matrix, world_view_matrix, -camera_state.yaw);
+     sceVu0RotMatrixX(world_view_matrix, world_view_matrix, -camera_state.pitch);
+     sceVu0RotMatrixY(inverse_camera_rotation, identity_matrix, Angle_Wrap(PI - camera_state.yaw));
+diff --git a/src/game/input/input.c b/src/game/input/input.c
+index 5a4bdfd..5977347 100644
+--- a/src/game/input/input.c
++++ b/src/game/input/input.c
+@@ -3,7 +3,7 @@
+ #include "core/file.h"
+ #include "input/input.h"
+ #include "save/save_state.h"
+-extern void KF4KeyConfig_ProtectPhysicalActions(void);
++extern void KF4Slots_CopyPad(void);
+ 
+ /* Opens controller port 0 and clears both pad states. */
+ void Input_Init(void) {
+@@ -42,8 +42,7 @@ void Input_Update(void) {
+     }
+     Pad_Update();
+     Input_ReadPort(0);
+-    pad_state = pad_states[0];
+-    KF4KeyConfig_ProtectPhysicalActions();
++    KF4Slots_CopyPad();
+     if (rumble_option[0] != 0) {
+         if (rumble_active != 0 && rumble_paused == 0) {
+             if (rumble_frames_left != 0) {
+diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
+index a40a9a9..c411b0b 100644
+--- a/src/game/player/player_update.c
++++ b/src/game/player/player_update.c
+@@ -29,7 +29,7 @@ extern u16 KF4Analog_Held(u16 held);
+ extern u16 KF4Analog_Pressed(u16 pressed);
+ extern u16 KF4Analog_LadderHeld(u16 held);
+ extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_look);
+-extern int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed);
++extern void KF4Slots_MoveRamp(u16 buttons, f32 top_speed, f32 speed_gain, f32 speed_loss);
+ 
+ static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
+ static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
+@@ -1026,7 +1026,6 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+     f32 angle;
+     f32 distance;
+     f32 speed;
+-    f32 backward;
+ 
+     memset(&delta, 0, sizeof(delta));
+     memset(&turn, 0, sizeof(turn));
+@@ -1187,90 +1186,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+ 
+     /* walking */
+     movement_top_speed = top_speed;
+-    if (!KF4Analog_Move(buttons, top_speed, speed_gain, speed_loss,
+-        game_status.movement_input_enabled != 0 && player_state.death_timer == 0 &&
+-        (u16)player_state.timed_flags[1] == 0 && !PLAYER_IS_ON_LADDER(&player_state))) {
+-        if ((PAD_UP & buttons) && !(PAD_DOWN & buttons)) {
+-            if (player_state.walk_speed < top_speed) {
+-                player_state.walk_speed += speed_gain;
+-                if (player_state.walk_speed > top_speed) {
+-                    player_state.walk_speed = top_speed;
+-                }
+-            } else if (player_state.walk_speed > top_speed) {
+-                player_state.walk_speed -= speed_loss;
+-                if (player_state.walk_speed < top_speed) {
+-                    player_state.walk_speed = top_speed;
+-                }
+-            }
+-        } else if (!(PAD_UP & buttons) && (PAD_DOWN & buttons)) {
+-            backward = -top_speed;
+-            if (player_state.walk_speed > backward) {
+-                player_state.walk_speed -= speed_gain;
+-                if (player_state.walk_speed < backward) {
+-                    player_state.walk_speed = backward;
+-                }
+-            } else if (player_state.walk_speed < backward) {
+-                player_state.walk_speed += speed_loss;
+-                if (player_state.walk_speed > backward) {
+-                    player_state.walk_speed = backward;
+-                }
+-            }
+-        } else {
+-            if (player_state.walk_speed > 0.0f) {
+-                player_state.walk_speed -= speed_loss;
+-                if (player_state.walk_speed < 0.0f) {
+-                    player_state.walk_speed = 0.0f;
+-                }
+-            }
+-            if (player_state.walk_speed < 0.0f) {
+-                player_state.walk_speed += speed_loss;
+-                if (player_state.walk_speed > 0.0f) {
+-                    player_state.walk_speed = 0.0f;
+-                }
+-            }
+-        }
+-
+-        /* stepping sideways */
+-        if (!(PAD_L1 & buttons) && (PAD_R1 & buttons)) {
+-            if (player_state.strafe_speed < top_speed) {
+-                player_state.strafe_speed += speed_gain;
+-                if (player_state.strafe_speed > top_speed) {
+-                    player_state.strafe_speed = top_speed;
+-                }
+-            } else if (player_state.strafe_speed > top_speed) {
+-                player_state.strafe_speed -= speed_loss;
+-                if (player_state.strafe_speed < top_speed) {
+-                    player_state.strafe_speed = top_speed;
+-                }
+-            }
+-        } else if ((PAD_L1 & buttons) && !(PAD_R1 & buttons)) {
+-            backward = -top_speed;
+-            if (player_state.strafe_speed > backward) {
+-                player_state.strafe_speed -= speed_gain;
+-                if (player_state.strafe_speed < backward) {
+-                    player_state.strafe_speed = backward;
+-                }
+-            } else if (player_state.strafe_speed < backward) {
+-                player_state.strafe_speed += speed_loss;
+-                if (player_state.strafe_speed > backward) {
+-                    player_state.strafe_speed = backward;
+-                }
+-            }
+-        } else {
+-            if (player_state.strafe_speed > 0.0f) {
+-                player_state.strafe_speed -= speed_loss;
+-                if (player_state.strafe_speed < 0.0f) {
+-                    player_state.strafe_speed = 0.0f;
+-                }
+-            }
+-            if (player_state.strafe_speed < 0.0f) {
+-                player_state.strafe_speed += speed_loss;
+-                if (player_state.strafe_speed > 0.0f) {
+-                    player_state.strafe_speed = 0.0f;
+-                }
+-            }
+-        }
+-    }
++    KF4Slots_MoveRamp(buttons, top_speed, speed_gain, speed_loss);
+ 
+     KF4Analog_Apply(buttons, top_speed, top_turn, top_look);
+ 
+diff --git a/src/mod/slot_helpers.c b/src/mod/slot_helpers.c
+new file mode 100644
+index 0000000..d7b9d2b
+--- /dev/null
++++ b/src/mod/slot_helpers.c
+@@ -0,0 +1,113 @@
++/* Source-level helpers to keep edited retail functions within their slots. */
++#ifndef KF4_SLOTS_HOST_TEST
++#include "common.h"
++#include "input/pad.h"
++#include "core/game.h"
++#include "player/player.h"
++#include "math/camera.h"
++#include <libvu0.h>
++#endif
++
++extern int KF4Analog_Move(u16 buttons, f32 top_speed, f32 gain, f32 loss, int allowed);
++extern void KF4Fov_Apply(f32 *matrix, int mode);
++extern void KF4KeyConfig_ProtectPhysicalActions(void);
++
++void KF4Slots_CopyPad(void) {
++    pad_state = pad_states[0];
++    KF4KeyConfig_ProtectPhysicalActions();
++}
++
++void KF4Slots_CameraTranslate(f32 *dst, f32 *src, f32 *translation, int mode) {
++    KF4Fov_Apply(view_screen_matrix, mode);
++    sceVu0TransMatrix(dst, src, translation);
++}
++
++/* Exact walking/strafe ramp extracted from Player_Move (including its
++ * original two independent neutral-axis tests). No math changes. */
++void KF4Slots_MoveRamp(u16 buttons, f32 top_speed, f32 speed_gain, f32 speed_loss) {
++    f32 backward;
++    if (!KF4Analog_Move(buttons, top_speed, speed_gain, speed_loss,
++        game_status.movement_input_enabled != 0 && player_state.death_timer == 0 &&
++        (u16)player_state.timed_flags[1] == 0 && !PLAYER_IS_ON_LADDER(&player_state))) {
++        if ((PAD_UP & buttons) && !(PAD_DOWN & buttons)) {
++            if (player_state.walk_speed < top_speed) {
++                player_state.walk_speed += speed_gain;
++                if (player_state.walk_speed > top_speed) {
++                    player_state.walk_speed = top_speed;
++                }
++            } else if (player_state.walk_speed > top_speed) {
++                player_state.walk_speed -= speed_loss;
++                if (player_state.walk_speed < top_speed) {
++                    player_state.walk_speed = top_speed;
++                }
++            }
++        } else if (!(PAD_UP & buttons) && (PAD_DOWN & buttons)) {
++            backward = -top_speed;
++            if (player_state.walk_speed > backward) {
++                player_state.walk_speed -= speed_gain;
++                if (player_state.walk_speed < backward) {
++                    player_state.walk_speed = backward;
++                }
++            } else if (player_state.walk_speed < backward) {
++                player_state.walk_speed += speed_loss;
++                if (player_state.walk_speed > backward) {
++                    player_state.walk_speed = backward;
++                }
++            }
++        } else {
++            if (player_state.walk_speed > 0.0f) {
++                player_state.walk_speed -= speed_loss;
++                if (player_state.walk_speed < 0.0f) {
++                    player_state.walk_speed = 0.0f;
++                }
++            }
++            if (player_state.walk_speed < 0.0f) {
++                player_state.walk_speed += speed_loss;
++                if (player_state.walk_speed > 0.0f) {
++                    player_state.walk_speed = 0.0f;
++                }
++            }
++        }
++
++        /* stepping sideways */
++        if (!(PAD_L1 & buttons) && (PAD_R1 & buttons)) {
++            if (player_state.strafe_speed < top_speed) {
++                player_state.strafe_speed += speed_gain;
++                if (player_state.strafe_speed > top_speed) {
++                    player_state.strafe_speed = top_speed;
++                }
++            } else if (player_state.strafe_speed > top_speed) {
++                player_state.strafe_speed -= speed_loss;
++                if (player_state.strafe_speed < top_speed) {
++                    player_state.strafe_speed = top_speed;
++                }
++            }
++        } else if ((PAD_L1 & buttons) && !(PAD_R1 & buttons)) {
++            backward = -top_speed;
++            if (player_state.strafe_speed > backward) {
++                player_state.strafe_speed -= speed_gain;
++                if (player_state.strafe_speed < backward) {
++                    player_state.strafe_speed = backward;
++                }
++            } else if (player_state.strafe_speed < backward) {
++                player_state.strafe_speed += speed_loss;
++                if (player_state.strafe_speed > backward) {
++                    player_state.strafe_speed = backward;
++                }
++            }
++        } else {
++            if (player_state.strafe_speed > 0.0f) {
++                player_state.strafe_speed -= speed_loss;
++                if (player_state.strafe_speed < 0.0f) {
++                    player_state.strafe_speed = 0.0f;
++                }
++            }
++            if (player_state.strafe_speed < 0.0f) {
++                player_state.strafe_speed += speed_loss;
++                if (player_state.strafe_speed > 0.0f) {
++                    player_state.strafe_speed = 0.0f;
++                }
++            }
++        }
++    }
++}
+diff --git a/tools/modbuild.py b/tools/modbuild.py
+index d0437c7..2c7fd55 100644
+--- a/tools/modbuild.py
++++ b/tools/modbuild.py
+@@ -362,9 +362,14 @@ def build(extended):
+     old = read_elf(BASE/'kfiv.elf')
+     if hashlib.sha1(rom(BASE/'kfiv.elf')).hexdigest() != EXPECTED:
+         die('frozen baseline ELF is no longer retail-matching')
+-    pinned_menu = os.environ.get("KF4_RETAIL_SLOTS", "0") == "1"
+-    if pinned_menu and not extended:
++    slot_mode = os.environ.get("KF4_RETAIL_SLOTS", "1" if extended else "0")
++    if slot_mode not in ("0", "1"):
++        die("KF4_RETAIL_SLOTS must be 0 or 1")
++    if slot_mode == "1" and not extended:
+         die("KF4_RETAIL_SLOTS requires --extended")
++    slot_units = {"src/game/ui/menu_screens.c", "src/game/core/game_loop.c",
++                  "src/game/input/input.c", "src/game/player/player_update.c",
++                  "src/game/player/magic_ladder.c", "src/game/core/game.c"}
+     changed_headers = headers_hash() != m['headers']
+     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
+     if extra and not extended:
+@@ -400,19 +405,25 @@ def build(extended):
+         for n,(a,sec) in u['symbols'].items():
+             if sec != '.text' and v['symbols'].get(n) != (a,sec):
+                 die('retail non-text symbol changed in ' + s + ': ' + n)
+-        if pinned_menu and s == 'src/game/ui/menu_screens.c':
+-            from retail_slots import pin
+-            fixed = str(Path(dest).with_name('menu_screens.fixed.c.o'))
++        if slot_mode == "1" and s in slot_units:
++            from retail_slots import pin, SlotOverflow
++            fixed = str(Path(dest).with_name(Path(dest).stem + '.fixed.o'))
+             try:
+                 pin(frozen(s), dest, Path(dest).with_suffix('.s'), fixed,
+                     'build/ee-as-2.9-fill', 'tools/period_env.sh')
+                 v = read_elf(fixed)
+                 if shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items()):
+-                    die('fixed-slot retail section/global layout differs')
++                    die('fixed-slot retail section/global layout differs: ' + s)
++            except SlotOverflow as exc:
++                print('RETAIL SLOTS OVERFLOW: ' + s + ': ' + str(exc) + '; relocating whole unit', flush=True)
++                # Only size overflow may select the existing relocation path.
++                # All verifier/assembler failures abort the build.
++                v = read_elf(dest)
+             except (ValueError, OSError, KeyError, struct.error, subprocess.CalledProcessError) as exc:
+-                die('fixed-slot verification failed: ' + str(exc) + '; retry without KF4_RETAIL_SLOTS')
+-            objects[s] = fixed
+-            continue
++                die('fixed-slot verification failed: ' + s + ': ' + str(exc) + '; retry with KF4_RETAIL_SLOTS=0')
++            else:
++                objects[s] = fixed
++                continue
+         if extended and u['sections'].get('.text', (0,0))[1]:
+             if u['data'].get('.text') != v['data'].get('.text') or shape(u) != shape(v) or any(v['symbols'].get(n) != p for n,p in u['symbols'].items() if p[1]=='.text'):
+                 moved.add(s); ranges.append(text_range(old,u)); moved_names.update(n for n,p in u['symbols'].items() if p[1]=='.text' and n in old['symbols'])
+diff --git a/tools/retail_slots.py b/tools/retail_slots.py
+index e376e08..436fda4 100644
+--- a/tools/retail_slots.py
++++ b/tools/retail_slots.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Strict fixed-slot verification for EE GCC 2.9 menu_screens.c objects.
++"""Strict fixed-slot verification for EE GCC 2.9 game objects.
+ The period assembler performs actual relocations. This module independently
+ predicts the relocated object bytes and verifies its output; never edits ELF.
+ """
+@@ -16,6 +16,10 @@ def require(test, message):
+         raise ValueError(message)
+ 
+ 
++class SlotOverflow(ValueError):
++    """A proved size-only incompatibility, eligible for whole-unit fallback."""
++
++
+ def word(buf, at):
+     return struct.unpack_from('<I', buf, at)[0]
+ 
+@@ -69,7 +73,7 @@ class Obj:
+             sec = self.names[sh[7]]
+             require(sec not in self.rels, 'duplicate relocation section')
+             self.rels[sec] = [(o, k >> 8, k & 255) for o,k in struct.iter_unpack('<II',self.data(i))]
+-        require(set(self.rels) <= {'.text','.rodata'}, 'unexpected relocation target sections')
++        require(set(self.rels) <= {'.text','.rodata','.data'}, 'unexpected relocation target sections')
+         r = {o: t for o, _, t in self.rels.get('.text', [])}
+         require(len(r) == len(self.rels.get('.text', [])), 'duplicate text relocation offsets')
+         for n in self.order:
+@@ -111,16 +115,18 @@ def slots(base, mod):
+     for i,n in enumerate(base.order):
+         o,z = base.funcs[n]
+         limit = base.starts[i+1] if i+1 < len(base.starts) else len(base.section('.text'))
+-        require(mod.funcs[n][1] <= limit-o, '%s needs %d bytes, slot has %d' % (n,mod.funcs[n][1],limit-o))
++        if mod.funcs[n][1] > limit-o:
++            raise SlotOverflow('%s needs %d bytes, slot has %d' % (n,mod.funcs[n][1],limit-o))
+         result[n] = o
+     return result
+ 
+ 
+-def predict(obj, positions, size):
++def predict_sections(obj, positions, size):
+     """Rebuild text/rodata bytes, preserving every relocation and addend."""
+     src = obj.section('.text')
+     dst = bytearray(size)
+-    ro = bytearray(obj.section('.rodata'))
++    sections = {n:bytearray(obj.section(n)) for n in ('.rodata','.data') if n in obj.names}
++    sections['.text'] = dst
+     def mapoff(off):
+         n,d = obj.locate(off)
+         return positions[n]+d
+@@ -130,7 +136,7 @@ def predict(obj, positions, size):
+         dst[p:p+z] = src[o:o+z]
+     result = {}
+     for sec, rels in obj.rels.items():
+-        old = obj.section(sec); out = dst if sec == '.text' else ro
++        old = obj.section(sec); out = sections[sec]
+         pending = {}; previous = {}; newrels = []
+         for o,i,t in rels:
+             require(o % 4 == 0 and o+4 <= len(old), 'invalid relocation offset')
+@@ -170,19 +176,31 @@ def predict(obj, positions, size):
+                 raise ValueError('unsupported text relocation type %d' % t)
+         require(not pending,'unpaired section-text HI16')
+         result[sec] = sorted(newrels)
+-    return bytes(dst), bytes(ro), result
++    return {n:bytes(v) for n,v in sections.items()}, result
++
++
++def predict(obj, positions, size):
++    # Compatibility with the v1 menu fixture API. Production verifies .data too.
++    data, rels = predict_sections(obj, positions, size)
++    return data['.text'], data.get('.rodata', b''), rels
+ 
+ 
+ def verify(base, original, pinned):
+     positions = slots(base, original)
+     require(pinned.flags == original.flags and pinned.order == original.order, 'pinned function inventory changed')
+     require(all(pinned.funcs[n] == (positions[n],original.funcs[n][1]) for n in original.order), 'pinned function address/size differs')
+-    text, ro, rels = predict(original, positions, len(base.section('.text')))
+-    require(pinned.section('.text') == text,'pinned machine code differs from independent relocation prediction')
+-    require(pinned.section('.rodata') == ro,'pinned jump tables or rodata differ')
++    data, rels = predict_sections(original, positions, len(base.section('.text')))
++    for sec, payload in data.items():
++        require(pinned.section(sec) == payload, 'pinned '+sec+' differs from independent relocation prediction')
+     require({sec:sorted((o,pinned.symkey(i),t) for o,i,t in rs) for sec,rs in pinned.rels.items()} == rels, 'pinned relocations differ')
+-    for sec in ('.data','.lit4','.sdata','.reginfo'):
+-        require(pinned.section(sec)==original.section(sec),'unexpected change in '+sec)
++    def allocated(obj):
++        return {n:(h[1],h[2],h[5],h[8]) for n,h in zip(obj.names,obj.sh) if h[2]&2}
++    expected = allocated(original)
++    t = expected['.text']; expected['.text'] = (t[0],t[1],len(data['.text']),t[3])
++    require(allocated(pinned)==expected, 'allocated section layout differs')
++    for sec,info in expected.items():
++        if sec not in data and info[0]!=8: # SHT_NOBITS has no payload
++            require(pinned.section(sec)==original.section(sec),'unexpected change in '+sec)
+     # Verify the full symbol inventory, including local data and undefined refs.
+     def symbols(obj, mapped):
+         res=[]
+@@ -222,7 +240,7 @@ def asm_pad(text, positions):
+ def pin(basepath, currentpath, asm, output, assembler, env):
+     base, mod=Obj(basepath),Obj(currentpath)
+     pos=slots(base,mod)
+-    predict(mod,pos,len(base.section('.text')))
++    predict_sections(mod,pos,len(base.section('.text')))
+     padded=Path(output).with_suffix('.s')
+     padded.write_text(asm_pad(Path(asm).read_text(),pos))
+     subprocess.run([str(env),str(assembler),'-EL','-mcpu=5900','-mabi=eabi','-G','8','-o',str(output),str(padded)],check=True)

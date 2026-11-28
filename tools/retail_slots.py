@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict fixed-slot verification for EE GCC 2.9 menu_screens.c objects.
+"""Strict fixed-slot verification for EE GCC 2.9 game objects.
 The period assembler performs actual relocations. This module independently
 predicts the relocated object bytes and verifies its output; never edits ELF.
 """
@@ -14,6 +14,10 @@ import subprocess
 def require(test, message):
     if not test:
         raise ValueError(message)
+
+
+class SlotOverflow(ValueError):
+    """A proved size-only incompatibility, eligible for whole-unit fallback."""
 
 
 def word(buf, at):
@@ -69,7 +73,7 @@ class Obj:
             sec = self.names[sh[7]]
             require(sec not in self.rels, 'duplicate relocation section')
             self.rels[sec] = [(o, k >> 8, k & 255) for o,k in struct.iter_unpack('<II',self.data(i))]
-        require(set(self.rels) <= {'.text','.rodata'}, 'unexpected relocation target sections')
+        require(set(self.rels) <= {'.text','.rodata','.data'}, 'unexpected relocation target sections')
         r = {o: t for o, _, t in self.rels.get('.text', [])}
         require(len(r) == len(self.rels.get('.text', [])), 'duplicate text relocation offsets')
         for n in self.order:
@@ -111,16 +115,18 @@ def slots(base, mod):
     for i,n in enumerate(base.order):
         o,z = base.funcs[n]
         limit = base.starts[i+1] if i+1 < len(base.starts) else len(base.section('.text'))
-        require(mod.funcs[n][1] <= limit-o, '%s needs %d bytes, slot has %d' % (n,mod.funcs[n][1],limit-o))
+        if mod.funcs[n][1] > limit-o:
+            raise SlotOverflow('%s needs %d bytes, slot has %d' % (n,mod.funcs[n][1],limit-o))
         result[n] = o
     return result
 
 
-def predict(obj, positions, size):
+def predict_sections(obj, positions, size):
     """Rebuild text/rodata bytes, preserving every relocation and addend."""
     src = obj.section('.text')
     dst = bytearray(size)
-    ro = bytearray(obj.section('.rodata'))
+    sections = {n:bytearray(obj.section(n)) for n in ('.rodata','.data') if n in obj.names}
+    sections['.text'] = dst
     def mapoff(off):
         n,d = obj.locate(off)
         return positions[n]+d
@@ -130,7 +136,7 @@ def predict(obj, positions, size):
         dst[p:p+z] = src[o:o+z]
     result = {}
     for sec, rels in obj.rels.items():
-        old = obj.section(sec); out = dst if sec == '.text' else ro
+        old = obj.section(sec); out = sections[sec]
         pending = {}; previous = {}; newrels = []
         for o,i,t in rels:
             require(o % 4 == 0 and o+4 <= len(old), 'invalid relocation offset')
@@ -170,19 +176,31 @@ def predict(obj, positions, size):
                 raise ValueError('unsupported text relocation type %d' % t)
         require(not pending,'unpaired section-text HI16')
         result[sec] = sorted(newrels)
-    return bytes(dst), bytes(ro), result
+    return {n:bytes(v) for n,v in sections.items()}, result
+
+
+def predict(obj, positions, size):
+    # Compatibility with the v1 menu fixture API. Production verifies .data too.
+    data, rels = predict_sections(obj, positions, size)
+    return data['.text'], data.get('.rodata', b''), rels
 
 
 def verify(base, original, pinned):
     positions = slots(base, original)
     require(pinned.flags == original.flags and pinned.order == original.order, 'pinned function inventory changed')
     require(all(pinned.funcs[n] == (positions[n],original.funcs[n][1]) for n in original.order), 'pinned function address/size differs')
-    text, ro, rels = predict(original, positions, len(base.section('.text')))
-    require(pinned.section('.text') == text,'pinned machine code differs from independent relocation prediction')
-    require(pinned.section('.rodata') == ro,'pinned jump tables or rodata differ')
+    data, rels = predict_sections(original, positions, len(base.section('.text')))
+    for sec, payload in data.items():
+        require(pinned.section(sec) == payload, 'pinned '+sec+' differs from independent relocation prediction')
     require({sec:sorted((o,pinned.symkey(i),t) for o,i,t in rs) for sec,rs in pinned.rels.items()} == rels, 'pinned relocations differ')
-    for sec in ('.data','.lit4','.sdata','.reginfo'):
-        require(pinned.section(sec)==original.section(sec),'unexpected change in '+sec)
+    def allocated(obj):
+        return {n:(h[1],h[2],h[5],h[8]) for n,h in zip(obj.names,obj.sh) if h[2]&2}
+    expected = allocated(original)
+    t = expected['.text']; expected['.text'] = (t[0],t[1],len(data['.text']),t[3])
+    require(allocated(pinned)==expected, 'allocated section layout differs')
+    for sec,info in expected.items():
+        if sec not in data and info[0]!=8: # SHT_NOBITS has no payload
+            require(pinned.section(sec)==original.section(sec),'unexpected change in '+sec)
     # Verify the full symbol inventory, including local data and undefined refs.
     def symbols(obj, mapped):
         res=[]
@@ -222,7 +240,7 @@ def asm_pad(text, positions):
 def pin(basepath, currentpath, asm, output, assembler, env):
     base, mod=Obj(basepath),Obj(currentpath)
     pos=slots(base,mod)
-    predict(mod,pos,len(base.section('.text')))
+    predict_sections(mod,pos,len(base.section('.text')))
     padded=Path(output).with_suffix('.s')
     padded.write_text(asm_pad(Path(asm).read_text(),pos))
     subprocess.run([str(env),str(assembler),'-EL','-mcpu=5900','-mabi=eabi','-G','8','-o',str(output),str(padded)],check=True)

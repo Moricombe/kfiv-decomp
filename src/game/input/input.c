@@ -3,7 +3,7 @@
 #include "core/file.h"
 #include "input/input.h"
 #include "save/save_state.h"
-extern void KF4KeyConfig_ProtectPhysicalActions(void);
+extern void KF4Slots_CopyPad(void);
 
 /* Opens controller port 0 and clears both pad states. */
 void Input_Init(void) {
@@ -42,8 +42,7 @@ void Input_Update(void) {
     }
     Pad_Update();
     Input_ReadPort(0);
-    pad_state = pad_states[0];
-    KF4KeyConfig_ProtectPhysicalActions();
+    KF4Slots_CopyPad();
     if (rumble_option[0] != 0) {
         if (rumble_active != 0 && rumble_paused == 0) {
             if (rumble_frames_left != 0) {

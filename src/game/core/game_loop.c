@@ -533,7 +533,7 @@ void GameLoop_UpdateCamera(void) {
     Vector_Add(camera_state.position, camera_state.position, camera_state.entity_shake_offset);
 }
 
-extern void KF4Fov_Apply(f32 *matrix, int mode);
+extern void KF4Slots_CameraTranslate(f32 *dst, f32 *src, f32 *translation, int mode);
 
 /* Builds the camera matrices: the projection, world to view, and world to screen for the given mode. */
 void GameLoop_SetCameraMatrices(int projection, int mode) {
@@ -551,12 +551,11 @@ void GameLoop_SetCameraMatrices(int projection, int mode) {
                                65535.0f);
         break;
     }
-    KF4Fov_Apply(view_screen_matrix, mode);
     translation[0] = -camera_state.position[0];
     translation[1] = -camera_state.position[1];
     translation[2] = -camera_state.position[2];
     translation[3] = 0.0f;
-    sceVu0TransMatrix(world_view_matrix, identity_matrix, translation);
+    KF4Slots_CameraTranslate(world_view_matrix, identity_matrix, translation, mode);
     sceVu0RotMatrixY(world_view_matrix, world_view_matrix, -camera_state.yaw);
     sceVu0RotMatrixX(world_view_matrix, world_view_matrix, -camera_state.pitch);
     sceVu0RotMatrixY(inverse_camera_rotation, identity_matrix, Angle_Wrap(PI - camera_state.yaw));
