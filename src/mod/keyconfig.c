@@ -15,6 +15,48 @@
 #define CHOICE_COUNT 11
 #define RESET_ROW ACTION_COUNT
 #define ROW_COUNT (ACTION_COUNT + 1)
+#define ANALOG_COUNT 6
+#define ANALOG_RESET_ROW ANALOG_COUNT
+#define TAB_BUTTONS 0
+#define TAB_ANALOG 1
+
+extern int KF4Analog_DefaultSetting(int row);
+extern int KF4Analog_GetSetting(int row);
+extern int KF4Analog_AdjustSetting(int row,int value,int direction);
+extern void KF4Analog_SetSetting(int row,int value);
+
+static const char *const analog_names[ANALOG_COUNT] = {
+    "Camera X Speed", "Camera Y Speed", "Left Stick Deadzone",
+    "Right Stick Deadzone", "Camera Response Curve", "Invert Y Axis"
+};
+static int analog_staged[ANALOG_COUNT];
+static int tab, tab_rows[2];
+
+static void reset_analog(void) {
+    int i;
+    for(i=0;i<ANALOG_COUNT;++i) analog_staged[i]=KF4Analog_DefaultSetting(i);
+}
+static void select_tab(int next) {
+    tab_rows[tab]=button_line;
+    tab=next;
+    button_line=tab_rows[tab];
+    Sound_PlayMenu(1);
+}
+/* Bounded ASCII, no sprintf or floating-point formatting. */
+static void analog_value(int row,char *s) {
+    int v=analog_staged[row];
+    if(row==5) {
+        if(v) { s[0]='O';s[1]='n';s[2]=0; }
+        else { s[0]='O';s[1]='f';s[2]='f';s[3]=0; }
+    } else if(row==2 || row==3) {
+        if(v>=10) *s++=(char)('0'+v/10);
+        *s++=(char)('0'+v%10); *s++='%'; *s=0;
+    } else {
+        if(row<2) *s++='x';
+        *s++=(char)('0'+v/100); *s++='.';
+        *s++=(char)('0'+v/10%10); *s++=(char)('0'+v%10); *s=0;
+    }
+}
 
 static u16 *const bindings[ACTION_COUNT] = {
     &attack_button, &magic_button, &step_left_button,
@@ -73,6 +115,8 @@ void KF4KeyConfig_Begin(void) {
     for(i=0;i<ACTION_COUNT;++i) staged[i]=*bindings[i];
     repaired=!valid(staged);
     if(repaired) reset_staged();
+    for(i=0;i<ANALOG_COUNT;++i) analog_staged[i]=KF4Analog_GetSetting(i);
+    tab=TAB_BUTTONS; tab_rows[0]=tab_rows[1]=0;
     button_line=0;
 }
 
@@ -94,6 +138,7 @@ static void commit_staged(void) {
     int i;
     if(!valid(staged)) return;
     for(i=0;i<ACTION_COUNT;++i) *bindings[i]=staged[i];
+    for(i=0;i<ANALOG_COUNT;++i) KF4Analog_SetSetting(i,analog_staged[i]);
 }
 
 /* Native menu font: half-width glyph code = 0x800 + ASCII - 0x20.
@@ -131,7 +176,9 @@ static void rect(int x,int y,int w,int h,int alpha,int selected) {
  * state machine still runs after this function, including both exit paths. */
 int KF4KeyConfig_Frame(void) {
     GsPackedWord glyph_size;
-    int i,alpha,index,duplicate;
+    int i,alpha,index,duplicate,rows;
+    char value[8];
+    rows=(tab==TAB_ANALOG ? ANALOG_COUNT+1 : ROW_COUNT);
     if(system_screen_state==SYSTEM_SCREEN_STATE_OPEN && menu_input_enabled) {
         if(menu_buttons & PAD_CIRCLE) {
             if(valid(staged)) {
@@ -141,16 +188,26 @@ int KF4KeyConfig_Frame(void) {
             }
         } else if(menu_buttons & PAD_TRIANGLE) {
             Sound_PlayMenu(2); menu_input_enabled=0; system_screen_state=2;
+        } else if((menu_buttons & (PAD_L1|PAD_R1))==PAD_L1 && tab!=TAB_BUTTONS) {
+            select_tab(TAB_BUTTONS);
+        } else if((menu_buttons & (PAD_L1|PAD_R1))==PAD_R1 && tab!=TAB_ANALOG) {
+            select_tab(TAB_ANALOG);
         } else if(menu_buttons & PAD_UP) {
-            button_line=(button_line+ROW_COUNT-1)%ROW_COUNT; Sound_PlayMenu(1);
+            button_line=(button_line+rows-1)%rows; Sound_PlayMenu(1);
         } else if(menu_buttons & PAD_DOWN) {
-            button_line=(button_line+1)%ROW_COUNT; Sound_PlayMenu(1);
-        } else if((menu_buttons & PAD_LEFT) && button_line<ACTION_COUNT) {
-            cycle(button_line,-1); Sound_PlayMenu(1);
-        } else if((menu_buttons & PAD_RIGHT) && button_line<ACTION_COUNT) {
-            cycle(button_line,1); Sound_PlayMenu(1);
-        } else if((menu_buttons & PAD_CROSS) && button_line==RESET_ROW) {
-            reset_staged(); repaired=0; Sound_PlayMenu(0);
+            button_line=(button_line+1)%rows; Sound_PlayMenu(1);
+        } else if((menu_buttons & (PAD_LEFT|PAD_RIGHT)) && button_line<rows-1) {
+            int direction=(menu_buttons & PAD_LEFT)?-1:1;
+            if(tab==TAB_ANALOG) {
+                int next=KF4Analog_AdjustSetting(button_line,analog_staged[button_line],direction);
+                if(next!=analog_staged[button_line]) {
+                    analog_staged[button_line]=next; Sound_PlayMenu(1);
+                }
+            } else { cycle(button_line,direction); Sound_PlayMenu(1); }
+        } else if((menu_buttons & PAD_CROSS) && button_line==rows-1) {
+            if(tab==TAB_ANALOG) reset_analog();
+            else { reset_staged(); repaired=0; }
+            Sound_PlayMenu(0);
         }
     }
     alpha=(int)screen_part_alphas[0xff];
@@ -162,7 +219,16 @@ int KF4KeyConfig_Frame(void) {
     MenuText_SetGlyphSize(glyph_size);
     rect(80,16,480,190,alpha,0);
     line(100,24,"KEY CONFIG",alpha,1);
-    for(i=0;i<ACTION_COUNT;++i) {
+    line(250,24,"L1 Buttons",alpha,tab==TAB_BUTTONS);
+    line(400,24,"R1 Analog",alpha,tab==TAB_ANALOG);
+    if(tab==TAB_ANALOG) {
+        for(i=0;i<ANALOG_COUNT;++i) {
+            if(button_line==i) rect(94,44+i*15,452,14,alpha,1);
+            line(104,45+i*15,analog_names[i],alpha,button_line==i);
+            analog_value(i,value);
+            line(370,45+i*15,value,alpha,button_line==i);
+        }
+    } else for(i=0;i<ACTION_COUNT;++i) {
         if(button_line==i) rect(94,44+i*15,452,14,alpha,1);
         duplicate=conflict(i);
         line(104,45+i*15,action_names[i],alpha,duplicate?2:button_line==i);
@@ -170,11 +236,12 @@ int KF4KeyConfig_Frame(void) {
         if(duplicate) line(350,45+i*15,"!",alpha,2);
         line(370,45+i*15,index>=0?choice_names[index]:"Invalid",alpha,duplicate?2:button_line==i);
     }
-    if(button_line==RESET_ROW) rect(94,134,452,14,alpha,1);
-    line(104,135,"Restore defaults (Cross)",alpha,button_line==RESET_ROW);
+    if(button_line==rows-1) rect(94,134,452,14,alpha,1);
+    line(104,135,"Restore defaults (Cross)",alpha,button_line==rows-1);
     line(104,153,"Left / Right: change   Up / Down: select",alpha,0);
     line(104,166,"Circle: apply   Triangle: cancel",alpha,0);
-    line(104,179,"START: Pause   D-pad: reserved",alpha,0);
+    if(tab==TAB_ANALOG) line(104,179,"Analog settings: session only",alpha,0);
+    else line(104,179,"START: Pause   D-pad: reserved",alpha,0);
     if(!valid(staged)) line(104,192,"Duplicate buttons - resolve before apply",alpha,2);
     else if(repaired) line(104,192,"Old or invalid layout - defaults loaded",alpha,1);
     MenuText_SetColor(menu_draw_color);
