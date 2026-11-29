@@ -2587,9 +2587,9 @@ static s32 Menu_Start(char *context) {
 }
 
 /* Runs the current screen handler, handing it the step's context, and reports that it ran. */
+extern s32 KF4QuickMenu_Dispatch(char *context, void (*main_handler)(HandlerContext *));
 static s32 Menu_RunHandler(char *context) {
-    ((void (*)(char *))menu_screen_handler)(context);
-    return TRUE;
+    return KF4QuickMenu_Dispatch(context, Menu_UpdateMain);
 }
 
 /* Last step of a menu: in the game's menu waits for the model load in progress with the chain cut behind it, then
@@ -2811,6 +2811,8 @@ static f32 Menu_PulseValue(f32 value, s32 start, s32 target) {
 
 /* The Use Item screen (main menu line 0): its parts, the turning model, the list of seven and the cursor bar. The
    confirm button uses the item and closes the menu, button 0x8000 opens the key items; fades in and out. */
+extern s32 KF4Quick_MoveItemCursor(HandlerContext *context, s32 locked);
+
 static void Menu_UpdateUseItem(HandlerContext *context) {
     MenuCursorBar bar;
     f32 view[16];
@@ -2835,7 +2837,7 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
     corner.raw = 0x0A0F42407C306FE0;
     item = item_list_top[0]; // match: dead (the magic menu, Menu_UpdateCastSpell, takes its first row here); it keeps the address's high part out of a register
     if (item_list_cursor[0] != NULL) {
-        Menu_MoveItemListCursor(context, menu_input_enabled == 0);
+        KF4Quick_MoveItemCursor(context, menu_input_enabled == 0);
     }
     if (item_list_cursor[0] != NULL) {
         menu_number_44 = item_counts.bytes[item_list_cursor[0]->item_number];
@@ -4494,6 +4496,8 @@ static const TradeGroupBases item_group_bases = { { 150, 0, 220, 220, 220, 220, 
 /* The Visible Item screen (main menu line 5): everything owned in a list of seven under a cursor bar, the turning
    model, the item's text and, when opened, the panel with its values. The confirm button shows or hides
    the item in the other screens' lists (LevelDef.state bit 0); leaving rebuilds the rings. */
+extern s32 KF4Quick_MoveVisibleCursor(HandlerContext *context, s32 (*move)(HandlerContext *));
+
 static void Menu_UpdateVisibleItem(HandlerContext *context) {
     f32 view[16];
     f32 local[16];
@@ -4527,7 +4531,7 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
     worn_bit = 0;
     bases = item_group_bases;
     if (visible_item_state < 2) {
-        Menu_MoveAllItemsCursor(context);
+        KF4Quick_MoveVisibleCursor(context, Menu_MoveAllItemsCursor);
     }
     selected = owned_list_current[0];
     item = owned_list_top[0];

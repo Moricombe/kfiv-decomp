@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from elf_pack import repack_extended, Elf, check_mapping
+from mod_compile_cache import CompileCache, toolchain_key, public_headers_isolated, headers_hash as scoped_headers_hash, headers_closed, PUBLIC, ALL
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -371,14 +372,28 @@ def build(extended):
                   "src/game/input/input.c", "src/game/player/player_update.c",
                   "src/game/player/magic_ladder.c", "src/game/core/game.c",
                   "src/game/player/attack.c"}
-    changed_headers = headers_hash() != m['headers']
+    player_relocate = os.environ.get('KF4_PLAYER_RELOCATE', '0')
+    if player_relocate not in ('0','1') or (player_relocate == '1' and (not extended or slot_mode != '1')):
+        die('KF4_PLAYER_RELOCATE=1 requires extended build with retail slots enabled')
+    cache_mode = os.environ.get('KF4_COMPILE_CACHE', '1')
+    if cache_mode not in ('0','1'):
+        die('KF4_COMPILE_CACHE must be 0 or 1')
+    full_headers = headers_hash()
+    env = dict(os.environ); env.pop('GAME_CFLAGS', None)
+    public_headers = scoped_headers_hash(PUBLIC) if public_headers_isolated(env) else full_headers
+    changed_headers = public_headers != m['headers']
+    if public_headers != full_headers:
+        print('HEADERS: private mod headers isolated from retail C inputs', flush=True)
+    cache_enabled = cache_mode == '1' and headers_closed(env, ALL, cache=True)
+    if cache_mode == '1' and not cache_enabled:
+        print('COMPILE CACHE: disabled (unproved include closure or volatile macros)', flush=True)
+    cache = CompileCache(toolchain_key(env) if cache_enabled else '', public_headers, full_headers, cache_enabled)
     extra = sorted(str(p) for p in Path('src/mod').rglob('*.c'))
     if extra and not extended:
         die('new src/mod/*.c modules require build --extended')
     objects = {}; old_units = {}; moved = set(); moved_names = set(); ranges=[]
     MOD.mkdir(exist_ok=True)
     (MOD/'address-audit.txt').unlink(missing_ok=True)
-    env = dict(os.environ); env.pop('GAME_CFLAGS', None)
     for s in srcs:
         if not Path(s).is_file():
             die('missing frozen source ' + s)
@@ -389,8 +404,8 @@ def build(extended):
             continue
         if not s.endswith('.c') or (source_changed and not s.startswith('src/game/')):
             die('initial mod mode supports modifications to existing game C units only: ' + s)
-        dest = outobj(s); print('CC', s, flush=True)
-        run('tools/compile_c.sh', s, dest, env=env)
+        dest = outobj(s)
+        cache.compile(s, dest, 'retail', lambda: run('tools/compile_c.sh', s, dest, env=env))
         objects[s] = dest
         u, v = read_elf(frozen(s)), read_elf(dest)
         old_units[s] = u
@@ -406,9 +421,14 @@ def build(extended):
         for n,(a,sec) in u['symbols'].items():
             if sec != '.text' and v['symbols'].get(n) != (a,sec):
                 die('retail non-text symbol changed in ' + s + ': ' + n)
-        if slot_mode == "1" and s in slot_units:
+        skip_player_pin = player_relocate == '1' and s == 'src/game/player/player_update.c'
+        if skip_player_pin:
+            print('RETAIL SLOTS: explicit player_update relocation; all normal link/address checks remain active', flush=True)
+        if slot_mode == "1" and s in slot_units and not skip_player_pin:
             from retail_slots import pin, SlotOverflow
             fixed = str(Path(dest).with_name(Path(dest).stem + '.fixed.o'))
+            Path(fixed).unlink(missing_ok=True)
+            Path(fixed).with_suffix('.s').unlink(missing_ok=True)
             try:
                 pin(frozen(s), dest, Path(dest).with_suffix('.s'), fixed,
                     'build/ee-as-2.9-fill', 'tools/period_env.sh')
@@ -421,7 +441,13 @@ def build(extended):
                 # All verifier/assembler failures abort the build.
                 v = read_elf(dest)
             except (ValueError, OSError, KeyError, struct.error, subprocess.CalledProcessError) as exc:
-                die('fixed-slot verification failed: ' + s + ': ' + str(exc) + '; retry with KF4_RETAIL_SLOTS=0')
+                try:
+                    from collect_slot_probe import collect
+                    collect(s, reason=str(exc))
+                except Exception as probe_exc:
+                    print('SLOT PROBE collection failed:', probe_exc, flush=True)
+                cache.report()
+                die('fixed-slot verification failed: ' + s + ': ' + str(exc) + '; send the slot-probe.zip; no ELF published')
             else:
                 objects[s] = fixed
                 continue
@@ -432,7 +458,8 @@ def build(extended):
             die('retail text shape changed in ' + s + '; try --extended')
     if extended:
         for s in extra:
-            print('CC -G0',s,flush=True); objects[s]=outobj(s); compile_new(s,objects[s])
+            objects[s]=outobj(s)
+            cache.compile(s, objects[s], 'mod', lambda: compile_new(s,objects[s]))
             u=read_elf(objects[s]); supported={'.text','.data','.rodata','.bss','.sdata','.sbss','.scommon','.lit4'}
             if set(shape(u))-supported:
                 die(f'unsupported allocated sections in {s}: {set(shape(u))-supported}')
@@ -441,6 +468,7 @@ def build(extended):
         if not moved and not extra:
             die('--extended requires changed text or a src/mod C unit; use ordinary build for no-op test')
         objects[CRT] = build_crt()
+    cache.report()
     script=make_linker((BASE/'kfiv.ld').read_text(),srcs,objects,old_units,moved,extra,old,extended)
     ldscript=MOD/'kfiv.ld'; ldscript.write_text(script)
     args=[objects[s] for s in srcs+extra]

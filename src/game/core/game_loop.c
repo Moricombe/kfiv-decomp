@@ -71,14 +71,15 @@
 #define CAMERA_PROJECTION_OFFSCREEN 1
 
 
-extern void KF4Run_ResetPlayer(void);
+extern void KF4Quick_ResetSession(void);
+extern void KF4Quick_PlayerUpdate(void);
 extern void KF4Dash_OpenRequestedMenu(void);
 extern void KF4Dash_MapChange(void);
 
 /* Resets every game system for a new session; a loaded save is then applied on top. */
 void GameLoop_ResetSystems(int arg) {
     Game_ResetProgress();
-    KF4Run_ResetPlayer();
+    KF4Quick_ResetSession();
     Ini_Load(arg);
     Game_NormalizeStartState();
     Player_RecomputeStats();
@@ -154,7 +155,7 @@ void GameLoop_Run(int arg) {
         if (!(game_status.update_hold_flags & UPDATE_HOLD_SCRIPTS) && player_state.death_timer == 0) {
             Script_UpdateAll();
         }
-        Player_Update();
+        KF4Quick_PlayerUpdate();
         GameLoop_UpdateCameraShake();
         Interact_FindTarget();
         MapLoad_Update();

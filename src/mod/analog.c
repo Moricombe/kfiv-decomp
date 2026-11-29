@@ -683,6 +683,7 @@ static u8 dash_ticks, dash_ready, dash_moved, dash_recovery;
 static u8 dash_iframe_count;
 static u32 dash_iframe_frame;
 extern u32 frame_counter;
+extern void KF4Quick_CancelGesture(void);
 
 /* Seven movement ticks: protect the first 2..6, never the final tick.
  * Weight and effective Physical are sampled only when the paid dash starts.
@@ -766,13 +767,18 @@ static void dash_cancel(void) {
  * Clear a dash before entering either, without changing retail behavior. */
 void KF4Dash_OpenRequestedMenu(void) {
     if (game_status.bit2 || game_status.bit3 || game_status.bit4 ||
-        game_status.save_requested || game_status.bit8 || game_status.bit14)
+        game_status.save_requested || game_status.bit8 || game_status.bit14) {
         dash_cancel();
+        KF4Quick_CancelGesture();
+    }
     GameLoop_OpenRequestedMenu();
 }
 void KF4Dash_MapChange(void) {
     /* screen_fade.step == 0 is the retail SCREEN_FADE_STEP_IDLE. */
-    if (screen_fade.step != 0) dash_cancel();
+    if (screen_fade.step != 0) {
+        dash_cancel();
+        KF4Quick_CancelGesture();
+    }
     MapChange_RunToEnd();
 }
 
@@ -821,6 +827,9 @@ static int dash_allowed(void) {
           !PLAYER_WEARS_ANCIENT_SET(&player_state)) &&
         screen_fade.step == 0;
 }
+
+/* Quick items must not interrupt a started or pending dash. */
+int KF4Dash_IsActive(void) { return dash_ticks != 0; }
 
 /* Preserve all retail hit vetoes. An attack is evaded only after a paid
  * movement tick has actually been applied in this game-loop frame. Script

@@ -8,9 +8,10 @@ PlayerState player_state;
 GameStatus game_status;
 ScreenFade screen_fade;
 u32 frame_counter;
-static int resets, menus, changes, dash_sounds, deny_sounds;
+static int resets, menus, changes, dash_sounds, deny_sounds, quick_cancels;
 int Sound_PlayMenu(int value) { assert(value==3); ++deny_sounds; return 1; }
 int Sound_PlayCommon(int value) { assert(value==0x22); ++dash_sounds; return 1; }
+void KF4Quick_CancelGesture(void) { ++quick_cancels; }
 void GameLoop_OpenRequestedMenu(void) { ++menus; }
 void MapChange_RunToEnd(void) { ++changes; }
 void Player_ResetForNewGame(void) { ++resets; }
@@ -425,11 +426,11 @@ int main(void) {
         h=KF4Analog_Held(pad_state.held); assert(dash_ticks==7);
         KF4Analog_Move(h,12,1.2f,1.2f,1); KF4Analog_Apply(h,12,0.03f,0.03f);
         assert(dash_ticks==6 && player_state.walk_speed<0);
-        game_status.bit2=1; KF4Dash_OpenRequestedMenu();
-        assert(menus==1 && !dash_ticks && !player_state.walk_speed);
+        quick_cancels=0; game_status.bit2=1; KF4Dash_OpenRequestedMenu();
+        assert(quick_cancels==1 && menus==1 && !dash_ticks && !player_state.walk_speed);
         setup(); fake_report.held=fake_report.pressed=pad_state.held=pad_state.pressed=PAD_R3;
         h=KF4Analog_Held(pad_state.held); KF4Analog_Move(h,12,1.2f,1.2f,1); KF4Analog_Apply(h,12,0.03f,0.03f);
-        screen_fade.step=1; KF4Dash_MapChange(); assert(changes==1 && !dash_ticks && !player_state.walk_speed);
+        screen_fade.step=1; KF4Dash_MapChange(); assert(quick_cancels==2 && changes==1 && !dash_ticks && !player_state.walk_speed);
         setup(); fake_report.held=fake_report.pressed=pad_state.held=pad_state.pressed=PAD_R3;
         h=KF4Analog_Held(pad_state.held); KF4Analog_Move(h,12,1.2f,1.2f,1); KF4Analog_Apply(h,12,0.03f,0.03f);
         fake_report.pressed=pad_state.pressed=0; player_state.airborne=1;

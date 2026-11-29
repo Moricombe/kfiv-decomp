@@ -223,7 +223,7 @@ def verify(base, original, pinned):
         require(ordered(original,rr,True)==ordered(pinned,pinned.rels[sec],False),'relocation order changed in '+sec)
 
 
-def asm_pad(text, positions):
+def asm_pad(text, positions, text_size=None):
     # Match exactly the period compiler's .ent directive. Insert before .ent,
     # leaving existing .align and all instructions/directives untouched.
     seen=[]
@@ -234,6 +234,13 @@ def asm_pad(text, positions):
         return '\t.org 0x%x,0\n'%positions[n]+m.group(0)
     result=re.sub(r'(?m)^([ \t]*\.ent[ \t]+)([A-Za-z_.$][\w.$]*)(?:[ \t]*,[ \t]*\d+)?[ \t]*(?:#.*)?$',insert,text)
     require(seen==list(positions),'assembly .ent inventory/order mismatch; no output used')
+    # The last function may shrink; unlike intermediate gaps there is no
+    # following .ent to force the original section end. Ask the assembler
+    # to emit the missing zero fill, never normalize the verified ELF bytes.
+    if text_size is not None:
+        require(isinstance(text_size, int) and text_size % 4 == 0 and
+                text_size > max(positions.values()), 'invalid retail text size')
+        result += '\n\t.text\n\t.org 0x%x,0\n' % text_size
     return result
 
 
@@ -242,7 +249,7 @@ def pin(basepath, currentpath, asm, output, assembler, env):
     pos=slots(base,mod)
     predict_sections(mod,pos,len(base.section('.text')))
     padded=Path(output).with_suffix('.s')
-    padded.write_text(asm_pad(Path(asm).read_text(),pos))
+    padded.write_text(asm_pad(Path(asm).read_text(),pos,len(base.section('.text'))))
     subprocess.run([str(env),str(assembler),'-EL','-mcpu=5900','-mabi=eabi','-G','8','-o',str(output),str(padded)],check=True)
     verify(base,mod,Obj(output))
     print('RETAIL SLOTS: verified %d functions; %d bytes remain in retail .text' % (len(pos),len(base.section('.text'))),flush=True)

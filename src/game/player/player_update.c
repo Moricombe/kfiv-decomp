@@ -32,6 +32,8 @@ extern void KF4Analog_Apply(u16 buttons, f32 top_speed, f32 top_turn, f32 top_lo
 extern void KF4Slots_MoveRamp(u16 buttons, f32 top_speed, f32 speed_gain, f32 speed_loss);
 extern void KF4Dash_UpdatePowerGauge(int handler, int weapon_weight);
 extern void KF4Dash_BeginRangedShot(PlayerShot *shot);
+extern void KF4Quick_Update(u16 pressed);
+extern void KF4Quick_FinalizeStats(void);
 
 static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
 static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
@@ -255,27 +257,8 @@ void Player_Update(void) {
         pressed &= ~(PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE | PAD_SELECT);
     }
 
-    /* the magic button: an event magic is handed to the game, any other is cast when it is charged and paid for */
-    if (!((PAD_SQUARE | PAD_TRIANGLE | PAD_CROSS | PAD_CIRCLE) & pressed)) {
-        if ((PAD_SELECT & pressed) && player_state.shortcut != 0 && player_state.death_timer == 0 &&
-            !(game_status.bit2 || game_status.bit3 || game_status.bit4)) {
-            switch (player_state.shortcut_type) {
-            case SHORTCUT_TYPE_NONE:
-                break;
-            case SHORTCUT_TYPE_ITEM:
-                if (item_counts.bytes[player_state.shortcut] != 0) {
-                    game_status.item_to_use = player_state.shortcut;
-                    game_status.bit6 = TRUE;
-                }
-                break;
-            case SHORTCUT_TYPE_MAGIC:
-                if (player_state.magic_gauge >= 5000 && player_state.mp_now >= fx_table[player_state.shortcut].mp_cost) {
-                    Player_CastMagic(player_state.shortcut);
-                }
-                break;
-            }
-        }
-    }
+    /* Preserve the native shortcut and add physical D-pad item requests. */
+    KF4Quick_Update(pressed);
     game_status.using_faced_object = FALSE;
     if (PAD_CROSS & pressed) {
         game_status.using_faced_object = TRUE;
@@ -1939,22 +1922,5 @@ void Player_RecomputeStats(void) {
     if (player_state.ailment_attack_rates.values[5] > 100) {
         player_state.ailment_attack_rates.values[5] = 100;
     }
-    if (player_state.ailment_defence[0] > 100) {
-        player_state.ailment_defence[0] = 100;
-    }
-    if (player_state.ailment_defence[1] > 100) {
-        player_state.ailment_defence[1] = 100;
-    }
-    if (player_state.ailment_defence[2] > 100) {
-        player_state.ailment_defence[2] = 100;
-    }
-    if (player_state.ailment_defence[3] > 100) {
-        player_state.ailment_defence[3] = 100;
-    }
-    if (player_state.ailment_defence[4] > 100) {
-        player_state.ailment_defence[4] = 100;
-    }
-    if (player_state.ailment_defence[5] > 100) {
-        player_state.ailment_defence[5] = 100;
-    }
+    KF4Quick_FinalizeStats();
 }
