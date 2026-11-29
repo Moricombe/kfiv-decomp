@@ -1,0 +1,14 @@
+{
+  "src/mod/quick_items.c": [
+    "7de55752e4a4852f00443f1b29dd5fb66fa49350e8f2a1959fe2d043224a6f57",
+    "e60b3915f512f531088e15c5b39ab421c6cfbbbd8742506ced82ff905980c14a"
+  ],
+  "src/game/ui/menu_screens.c": [
+    "da734e3330432055fec210982f3c3439577b67f3718425e7a641b7b15b01b875",
+    "50b8b5b673f0fa5d9c2168228d174e31595608c4dff7a9ed4c9af990cc0b6c46"
+  ],
+  "tools/quick_items_v1/test_quick.c": [
+    "0bdbd834f9e9dfc05074f1b2bd781dcc5651c45ed888a10818f1f94ab19bc595",
+    "16e01751266dd4f32a4a764595a239097077fc4db59d5a1e319782bb9ba3cde6"
+  ]
+}

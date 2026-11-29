@@ -1,0 +1,10 @@
+{
+  "src/mod/quick_menu.c": [
+    "f82988bf5b5e6cf28aa1c95ddfa0d3ec33c64019cc907c979eab1ed8aab43e55",
+    "cf4938b08fd69a0da912a7cadb5e73cd898d0c4399b32de2f48b82c0534e50eb"
+  ],
+  "tools/quick_slots_ui_v1/test_ui.c": [
+    "f4a540eeddb8c23bd7f41d0807614af04930380b11e8680dadc936bab2d39081",
+    "8c4a2021377583564a4fef5f453f2e5372b79f78723bd899ba34ca054b76ea59"
+  ]
+}

@@ -1,0 +1,169 @@
+diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
+--- a/src/game/player/player_update.c
++++ b/src/game/player/player_update.c
+@@ -33,7 +33,7 @@
+ extern void KF4Dash_UpdatePowerGauge(int handler, int weapon_weight);
+ extern void KF4Dash_BeginRangedShot(PlayerShot *shot);
+ extern void KF4Quick_Update(u16 pressed);
+-extern void KF4Quick_RefreshWeight(void);
++extern void KF4Quick_FinalizeStats(void);
+ 
+ static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
+ static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
+@@ -1762,6 +1762,18 @@
+     Player_SumWornBonuses();
+     player_state.max_weight = player_state.power * 3 + 80;
+     player_state.max_weight = (f32)player_state.max_weight * KILOGRAMS_TO_POUNDS;
++    player_state.weight = item_name_defs[player_state.weapon + ITEM_WEAPON_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_SHIELD] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_HELM] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_ARMOR] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_GAUNTLET] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_BOOT] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    if (PLAYER_WEARS_ANCIENT_SET(&player_state)) {
++        player_state.weight /= 3;
++    }
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_RING] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_BRACELET] + ITEM_WORN_FIRST].weight_tenths_of_pound;
++    player_state.weight += item_name_defs[player_state.equipment[EQUIP_AMULET] + ITEM_WORN_FIRST].weight_tenths_of_pound;
+     SET_SCALED(0);
+     SET_SCALED(1);
+     SET_SCALED(2);
+@@ -1836,6 +1848,19 @@
+     if (player_state.rage_timer > 0) {
+         player_state.magic = 1;
+     }
++    if (player_state.equipment[EQUIP_GAUNTLET] == ITEM_WORN_INDEX(ITEM_SACRED_GLOVES)) {
++        s32 item_weight = item_name_defs[player_state.weapon + ITEM_WEAPON_FIRST].weight_tenths_of_pound;
++
++        player_state.weight -= item_weight / 4;
++    }
++    if (player_state.equipment[EQUIP_GAUNTLET] == ITEM_WORN_INDEX(ITEM_BONE_HANDS)) {
++        player_state.weight += item_name_defs[player_state.weapon + ITEM_WEAPON_FIRST].weight_tenths_of_pound;
++    }
++    if (player_state.equipment[EQUIP_GAUNTLET] == ITEM_WORN_INDEX(ITEM_LORD_MYUS_GLOVES)) {
++        s32 item_weight = item_name_defs[player_state.weapon + ITEM_WEAPON_FIRST].weight_tenths_of_pound;
++
++        player_state.weight -= item_weight / 4;
++    }
+     if (player_state.equipment[EQUIP_GAUNTLET] == ITEM_WORN_INDEX(ITEM_SILVERY_GLOVES)) {
+         player_state.attack_stats.values[0] += player_state.attack_stats.values[0] / 10;
+         player_state.attack_stats.values[1] += player_state.attack_stats.values[1] / 10;
+@@ -1864,7 +1889,9 @@
+         player_state.attack_stats.values[1] += player_state.attack_stats.values[1] / 10;
+         player_state.attack_stats.values[2] += player_state.attack_stats.values[2] / 10;
+     }
+-    KF4Quick_RefreshWeight();
++    if (player_state.equipment[EQUIP_BRACELET] == ITEM_WORN_INDEX(ITEM_FEATHER_BRACELET)) {
++        player_state.weight = player_state.weight * 3 / 4;
++    }
+     if (player_state.equipment[EQUIP_HELM] == ITEM_WORN_INDEX(ITEM_ANGELIC_CROWN)) {
+         player_state.mp_max += player_state.mp_max / 5;
+     }
+@@ -1895,22 +1922,5 @@
+     if (player_state.ailment_attack_rates.values[5] > 100) {
+         player_state.ailment_attack_rates.values[5] = 100;
+     }
+-    if (player_state.ailment_defence[0] > 100) {
+-        player_state.ailment_defence[0] = 100;
+-    }
+-    if (player_state.ailment_defence[1] > 100) {
+-        player_state.ailment_defence[1] = 100;
+-    }
+-    if (player_state.ailment_defence[2] > 100) {
+-        player_state.ailment_defence[2] = 100;
+-    }
+-    if (player_state.ailment_defence[3] > 100) {
+-        player_state.ailment_defence[3] = 100;
+-    }
+-    if (player_state.ailment_defence[4] > 100) {
+-        player_state.ailment_defence[4] = 100;
+-    }
+-    if (player_state.ailment_defence[5] > 100) {
+-        player_state.ailment_defence[5] = 100;
+-    }
+-}
++    KF4Quick_FinalizeStats();
++}
+diff --git a/src/mod/quick_items.c b/src/mod/quick_items.c
+--- a/src/mod/quick_items.c
++++ b/src/mod/quick_items.c
+@@ -93,6 +93,15 @@
+     if(player_state.equipment[EQUIP_GAUNTLET]==ITEM_WORN_INDEX(ITEM_LORD_MYUS_GLOVES)) w-=ww/4;
+     if(player_state.equipment[EQUIP_BRACELET]==ITEM_WORN_INDEX(ITEM_FEATHER_BRACELET)) w=w*3/4;
+     return w;
++}
++/* Final six native clamps moved out of the fixed retail slot to make room
++ * for the hook. Called once after the native stat rebuild resets weight. */
++void KF4Quick_FinalizeStats(void) {
++    int i;
++    for(i=0;i<6;++i) {
++        if(player_state.ailment_defence[i]>100) player_state.ailment_defence[i]=100;
++    }
++    player_state.weight+=quick_count*KF4Quick_SlotWeight();
+ }
+ void KF4Quick_RefreshWeight(void) {
+     player_state.weight=equipment_weight(player_state.weapon+ITEM_WEAPON_FIRST)+quick_count*KF4Quick_SlotWeight();
+diff --git a/tools/test_quick_balance_v3.py b/tools/test_quick_balance_v3.py
+--- a/tools/test_quick_balance_v3.py
++++ b/tools/test_quick_balance_v3.py
+@@ -17,5 +17,15 @@
+     assert len(variables)==12
+     retail=Path(tmp)/'retail_menu_pad.c'
+     retail.write_text('#include "input/pad.h"\n#include "ui/menu_draw.h"\n'+'\n'.join(variables+[body(n) for n in names])+'\n')
+-    subprocess.run([os.environ.get('CC','cc'),'-std=gnu89','-O2','-Wall','-Wextra','-Werror',*inc,str(ROOT/'src/mod/quick_items.c'),'-I'+str(ROOT/'src/mod'),str(ROOT/'tools/quick_balance_v3/test_balance.c'),str(retail),'-o',str(exe)],check=True)
++    # Compile the actual retail stat rebuild, with unrelated stat helpers stubbed.
++    player_source=(ROOT/'src/game/player/player_update.c').read_text()
++    start=player_source.index('void Player_RecomputeStats(void) {')
++    end=player_source.index('\n}',start)+2
++    recompute=Path(tmp)/'retail_recompute.c'
++    macro=re.search(r'(?m)^#define SET_SCALED\(n\).*$',player_source).group(0)
++    recompute.write_text('#include <string.h>\n#include "player/player.h"\n#include "item/item.h"\n'
++        'extern LevelRecord weapon_level_records[70];\nextern void KF4Quick_FinalizeStats(void);\n'
++        '#pragma GCC diagnostic ignored "-Wunused-but-set-variable"\n#pragma GCC diagnostic ignored "-Wpointer-sign"\n'+macro+'\n'+
++        player_source[start:end].replace('Player_RecomputeStats(void)', 'KF4Test_RecomputeStats(void)',1)+'\n')
++    subprocess.run([os.environ.get('CC','cc'),'-std=gnu89','-O2','-Wall','-Wextra','-Werror',*inc,str(ROOT/'src/mod/quick_items.c'),'-I'+str(ROOT/'src/mod'),str(ROOT/'tools/quick_balance_v3/test_balance.c'),str(retail),str(recompute),'-o',str(exe)],check=True)
+     subprocess.run([str(exe)],check=True)
+diff --git a/tools/quick_balance_v3/test_balance.c b/tools/quick_balance_v3/test_balance.c
+--- a/tools/quick_balance_v3/test_balance.c
++++ b/tools/quick_balance_v3/test_balance.c
+@@ -95,8 +95,13 @@
+     }
+     puts("PASS: all 99 levels, exact threshold boundaries, base-stat caps, 8-slot weight and depletion, 330752 capacity reference cases");
+ }
++/* Only unrelated stat contributions are stubbed; weight arithmetic and
++ * the hook in Player_RecomputeStats are compiled from the game source. */
++extern void KF4Test_RecomputeStats(void);
++void Player_SumWornBonuses(void) {}
++void Player_AddWornItemValues(u16 *totals,u32 index) {(void)totals;(void)index;}
+ static void test_equipment(void) {
+-    int i,j,expected;
++    int i,j,k,expected;
+     setup();own(1);assert(KF4QuickUI_Assign(2,0,1));
+     for(i=0;i<380;++i)item_name_defs[i].weight_tenths_of_pound=(i*17+13)%563;
+     for(i=0;i<70;++i)for(j=0;j<160;++j) {
+@@ -107,6 +112,13 @@
+         player_state.equipment[EQUIP_AMULET]=(j*19)%160;
+         expected=retail_weight();KF4Quick_RefreshWeight();assert(player_state.weight==expected+104);
+         KF4Quick_RefreshWeight();assert(player_state.weight==expected+104);
++        for(k=0;k<6;++k)player_state.ailment_defence[k]=(u16)((i*160+j+k*12345)%65536);
++        KF4Test_RecomputeStats();assert(player_state.weight==expected+104);
++        for(k=0;k<6;++k) {
++            unsigned int a=(i*160+j+k*12345)%65536;
++            assert(player_state.ailment_defence[k]==(a>100?100:a));
++        }
++        KF4Test_RecomputeStats();assert(player_state.weight==expected+104);
+     }
+     equip_test(ITEM_WEAPON_INDEX(ITEM_ANCIENT_SWORD));
+     player_state.equipment[EQUIP_SHIELD]=ITEM_WORN_INDEX(ITEM_ANCIENT_SHIELD);
+@@ -116,7 +128,10 @@
+     player_state.equipment[EQUIP_BOOT]=ITEM_WORN_INDEX(ITEM_ANCIENT_GREAVES);
+     player_state.equipment[EQUIP_BRACELET]=ITEM_WORN_INDEX(ITEM_FEATHER_BRACELET);
+     expected=retail_weight();KF4Quick_RefreshWeight();assert(player_state.weight==expected+104);
++    KF4Test_RecomputeStats();assert(player_state.weight==expected+104);
++    assert(KF4QuickUI_Remove(2,0));KF4Test_RecomputeStats();assert(player_state.weight==expected);
+     puts("PASS: 11200 native equipment combinations, Ancient Set, Feather Bracelet, glove modifiers, no double weight");
++    puts("PASS: actual Player_RecomputeStats body, surcharge after native modifiers, all six clamps, repeated rebuilds and removal");
+ }
+ static void test_locked(void) {
+     int before,w,m,load,i;

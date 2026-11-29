@@ -1,0 +1,108 @@
+--- a/src/mod/quick_menu.c
++++ b/src/mod/quick_menu.c
+@@ -104,8 +104,26 @@
+ }
+ static void glow(int x,int y,int w,int h,int strong) {
+     const SpritePacket *p=part(bright_parts,bright_part_count,12,3);
+-    if(p) sprite(p,x,y,w,h,strong?144:80,strong?160:108,strong?112:128,strong?110:72);
+-    else rect(x,y,w,h,0x24,0x36,0x48,64,0x493e5);
++    union { SpritePacket sprite; TexturedRectDef rect; } crop;
++    f32 middle,half;
++    if(!strong) {
++        /* Keep the existing title ornament exactly as in Native Style v2. */
++        if(p) sprite(p,x,y,w,h,80,108,128,72);
++        else rect(x,y,w,h,0x24,0x36,0x48,64,0x493e5);
++        return;
++    }
++    /* Broad, subdued selection under the text. Normal alpha for the base,
++     * then a faint native glow. Stretch the central quarter of the source
++     * vertically rather than increasing the row's on-screen height. */
++    rect(x,y,w,h,54,82,88,48,0x493e5);
++    if(p) {
++        crop.sprite=*p;
++        middle=(crop.rect.first_t+crop.rect.second_t)*0.5f;
++        half=(crop.rect.second_t-crop.rect.first_t)*0.125f;
++        crop.rect.first_t=middle-half;
++        crop.rect.second_t=middle+half;
++        sprite(&crop.sprite,x,y,w,h,64,96,96,36);
++    }
+ }
+ /* Atlas block 12: Cross=15, Circle=14, Square=13, Triangle=16;
+  * L1=18 and R1=12. The physical icon crop is 20 x 10 field pixels. */
+@@ -201,7 +219,7 @@
+     for(i=slot_top;i<limit && i<slot_top+SLOT_PAGE;++i) {
+         id=KF4QuickUI_Id(tab,i);y=ROW_Y+(i-slot_top)*ROW_STEP;
+         selected=focus==0 && i==slot;
+-        if(selected)glow(35,y-2,275,14,1);
++        if(selected)glow(35,y-1,275,ROW_STEP,1);
+         s[0]=(char)('1'+i);s[1]=0;text(40,y,s,selected?1:0);
+         if(i==active && i!=move_from)text(52,y,">",0);
+         if(i==move_from)text(52,y,"*",0);
+@@ -212,7 +230,7 @@
+     }
+     for(i=0;i<PAGE && top+i<total;++i) {
+         id=candidates[top+i]; y=ROW_Y+i*ROW_STEP;selected=focus==1 && top+i==choice;
+-        if(selected)glow(328,y-2,279,14,1);
++        if(selected)glow(328,y-1,279,ROW_STEP,1);
+         if(assigned(id))text(334,y,"*",0);
+         name(348,y,id,selected?1:assigned(id)?2:0);
+         if(tab==KF4_Q_ITEMS)number(576,y,item_counts.bytes[id],0);
+--- a/tools/quick_slots_ui_v1/test_ui.c
++++ b/tools/quick_slots_ui_v1/test_ui.c
+@@ -10,12 +10,14 @@
+ SpritePacket *main_parts=main_test,*option_parts=option_test,*keyconf_parts=key_test,*bright_parts=bright_test;
+ u32 main_part_count=43,option_part_count=35,keyconf_part_count=53,bright_part_count=12;
+ static int blend, sprites, used[400], slot7_seen, slot8_seen, last_name_seen;
++static int title_glow_seen, tab_glow_seen, row_glow_seen, selection_base_seen;
+ static void init_parts(void){
+     int i;
+     for(i=0;i<43;++i){main_test[i].number_id=100+i;main_test[i].blend_mode=1;}
+     for(i=0;i<35;++i)option_test[i].number_id=200+i;
+     for(i=0;i<53;++i)key_test[i].number_id=300+i;
+     bright_test[3].number_id=3;bright_test[3].blend_mode=1;
++    { union { SpritePacket sprite; TexturedRectDef rect; } uv; uv.sprite=bright_test[3]; uv.rect.first_t=0.25f;uv.rect.second_t=0.75f;bright_test[3]=uv.sprite; }
+     option_test[27].second_s=1.0f;
+ }
+ void MenuDraw_Sprite(KindObject *obj){
+@@ -25,6 +27,14 @@
+     assert(p->alpha<=128&&blend==p->blend_mode&&p->number_id>=0&&p->number_id<400);
+     if(p->number_id>=312&&p->number_id<=318){assert(p->xyz1.X-p->xyz0.X==320&&p->xyz1.Y-p->xyz0.Y==160);}
+     if(p->number_id==227)assert(p->second_s>0.619f&&p->second_s<0.621f);
++    if(p->number_id==3){
++        int h=(p->xyz1.Y-p->xyz0.Y)/16;
++        union { SpritePacket sprite; TexturedRectDef rect; } uv; uv.sprite=*p;
++        if(h==19){assert(p->red==80&&p->green==108&&p->blue==128&&p->alpha==72);assert(uv.rect.first_t==0.25f&&uv.rect.second_t==0.75f);++title_glow_seen;}
++        else {assert(h==12||h==18);assert(p->red==64&&p->green==96&&p->blue==96&&p->alpha==36);
++            assert(uv.rect.first_t==0.4375f&&uv.rect.second_t==0.5625f);
++            if(h==12)++row_glow_seen;else ++tab_glow_seen;}
++    }
+     ++used[p->number_id];++sprites;
+ }
+ extern s32 KF4QuickMenu_Dispatch(char *,void (*)(HandlerContext *));
+@@ -36,7 +46,7 @@
+     if(x==40&&i==1&&p[0]==0x818)slot8_seen=1;
+     if(x==348&&i==1&&p[0]==0x83a)last_name_seen=1;
+     ++draws;return i;}
+-void MenuDraw_Bar(MenuCursorBar *b){assert(b->first.f.lo16>=0x6c00&&b->second.f.lo16<=0x9400);assert(b->first.f.mid16>=0x7900&&b->second.f.mid16<=0x8700);assert(b->first.f.lo16<b->second.f.lo16&&b->first.f.mid16<b->second.f.mid16);++bars;}
++void MenuDraw_Bar(MenuCursorBar *b){assert(b->first.f.lo16>=0x6c00&&b->second.f.lo16<=0x9400);assert(b->first.f.mid16>=0x7900&&b->second.f.mid16<=0x8700);assert(b->first.f.lo16<b->second.f.lo16&&b->first.f.mid16<b->second.f.mid16);if(b->red==54&&b->green==82&&b->blue==88){assert(b->alpha==48&&blend==0);assert((b->second.f.mid16-b->first.f.mid16)==12*16||(b->second.f.mid16-b->first.f.mid16)==18*16);++selection_base_seen;}++bars;}
+ static void native_main(HandlerContext *c){(void)c;++native_frames;}
+ static void other(HandlerContext *c){(void)c;++other_frames;}
+ static void ui(u16 b){menu_buttons=b;assert(KF4QuickMenu_Dispatch(NULL,native_main)==TRUE);}
+@@ -77,6 +87,8 @@
+     init_parts();ui(0);assert(native_frames==1&&draws>0&&used[313]==1);
+     ui(PAD_SQUARE);assert(native_frames==1&&bars>0&&sprites>0);
+     assert(used[200]&&used[139]&&used[140]&&used[141]&&used[142]&&used[318]&&used[312]&&used[315]&&used[313]&&used[314]&&used[316]&&used[227]&&used[3]);
++    assert(title_glow_seen==1&&tab_glow_seen==1&&row_glow_seen==1&&selection_base_seen==2);
++    { union { SpritePacket sprite; TexturedRectDef rect; } uv; uv.sprite=bright_test[3]; assert(uv.rect.first_t==0.25f&&uv.rect.second_t==0.75f); }
+     /* Equip remains untouched while the reserve list is edited. */
+     ui(PAD_DOWN);ui(PAD_CROSS);ui(PAD_CROSS);
+     assert(KF4QuickUI_Count(0)==2&&KF4QuickUI_Id(0,1)==158&&player_state.weapon==55);
+@@ -116,6 +128,8 @@
+     /* Missing/unsupported art metadata falls back without dereferencing. */
+     main_part_count=0;option_part_count=0;keyconf_part_count=0;bright_part_count=0;ui(0);
+     assert(blend==0&&glyph_width==20&&glyph_height==11);
++    assert(selection_base_seen>0&&row_glow_seen>0&&tab_glow_seen>0);
++    puts("PASS: subdued selection base, cropped glow UV, alpha and row bounds, unchanged title and native sprite");
+     puts("PASS: native sprite indices, blend restore, dummy gauge crop, all eight assigned slots and candidate scrolling, missing-art fallback");
+     puts("PASS: dispatcher, native input release, one-shot tabs, assign/move/cancel/remove, close without input leak, other screens passthrough, bounded render coordinates");
+ }

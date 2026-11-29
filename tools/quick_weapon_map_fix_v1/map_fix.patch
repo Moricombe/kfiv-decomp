@@ -1,0 +1,95 @@
+--- a/src/mod/quick_items.c
++++ b/src/mod/quick_items.c
+@@ -309,7 +309,12 @@
+     if (player_state.item_action_step!=PLAYER_ITEM_ACTION_IDLE || player_state.frames_since_item_action<2) return 3;
+     if (PLAYER_IS_AIRBORNE(&player_state) || recent_damage_frames) return 4;
+     if (player_state.weapon>=ITEM_WORN_FIRST-ITEM_WEAPON_FIRST || loaded_held_weapon!=player_state.weapon) return 5;
+-    if (map_load_state.step!=MAP_LOAD_STEP_IDLE) return 6;
++    /* Step 5 is a parked, fully read neighbour map, not an active read.
++     * MapLoad_ReadChunk closes the file and unlocks before entering it.
++     * Keep all other map steps blocked; never interrupt a committed entry. */
++    if (map_load_committed ||
++        (map_load_state.step!=MAP_LOAD_STEP_IDLE &&
++         (map_load_state.step!=MAP_LOAD_STEP_WAIT_FOR_SET_UP || map_load_state.file_handle!=-1))) return 6;
+     if (File_IsLocked()) return 7;
+     if (EntityPool_IsLoading()) return 8;
+     if (sound_load_queue.step || sound_load_queue.bgm_load_pending || sound_load_queue.map_bank_load_pending ||
+@@ -337,6 +342,7 @@
+         if (veto==1) QW_LOG("QW control=%d move=%d hold=%x pause=%d cooldown=%d dash=%d fade=%d\n",
+             game_status.player_control,game_status.movement_input_enabled,game_status.update_hold_flags,
+             game_status.paused,game_status.item_use_cooldown,KF4Dash_IsActive(),screen_fade.step);
++        if (veto==6) QW_LOG("QW map handle=%d committed=%d\n",map_load_state.file_handle,map_load_committed);
+         if (veto==9) QW_LOG("QW sound pending bgm=%d map=%d entity=%d map-slot=%d next-slot=%d\n",
+             sound_load_queue.bgm_load_pending,sound_load_queue.map_bank_load_pending,
+             sound_load_queue.entity_bank_load_pending,sound_load_queue.pending_map_slot!=NULL,sound_load_queue.next_map_slot!=NULL);
+--- a/tools/quick_items_v1/test_quick.c
++++ b/tools/quick_items_v1/test_quick.c
+@@ -25,6 +25,7 @@
+ FxTableEntry fx_table[128];
+ ScreenFade screen_fade;
+ MapLoadState map_load_state;
++int map_load_committed;
+ SoundLoadQueue sound_load_queue;
+ PlayerItemDef weapon_defs[70];
+ LevelRecord weapon_level_records[70];
+@@ -221,6 +222,52 @@
+ }
+ static void weapon_tick(u16 held,u16 edge) { input(held,edge); KF4Quick_PlayerUpdate(); }
+ static void equip_test(int weapon) { player_state.weapon=weapon;loaded_held_weapon=weapon; }
++/* Real-game trace: 205 -> 160 with idle loader, then step 4 -> 5.
++ * Step 5 can persist indefinitely beside a map boundary. */
++static void test_parked_map(void) {
++    int i, prior;
++    KF4Quick_ResetSession(); clean_game();
++    equip_test(55); own(205); own(160); own(162);
++    player_state.frames_since_item_action=96;
++    map_load_state.step=MAP_LOAD_STEP_IDLE; map_load_state.file_handle=-1;
++    weapon_chord(160,PAD_L2); weapon_chord(162,PAD_L2);
++    assert(KF4Quick_GetWeaponCount()==3);
++    prior=loads;
++    weapon_tick(0,0); weapon_tick(PAD_LEFT,PAD_LEFT);
++    assert(player_state.weapon==10 && loads==prior+1);
++    weapon_tick(0,0); map_load_state.step=MAP_LOAD_STEP_WAIT_FOR_CHUNK;
++    map_load_state.file_handle=4; file_locked=1;
++    weapon_tick(PAD_LEFT,PAD_LEFT); assert(loads==prior+1);
++    map_load_state.step=MAP_LOAD_STEP_WAIT_FOR_SET_UP;
++    map_load_state.file_handle=-1; file_locked=0;
++    weapon_tick(0,0); assert(loads==prior+1); /* no queued retry */
++    for(i=0;i<9;++i) {
++        int expected=i%3==0?12:i%3==1?55:10;
++        weapon_tick(PAD_LEFT,PAD_LEFT);
++        assert(player_state.weapon==expected && loads==prior+2+i);
++        weapon_tick(0,0);
++        assert(map_load_state.step==MAP_LOAD_STEP_WAIT_FOR_SET_UP && map_load_state.file_handle==-1);
++    }
++    prior=loads;
++#define PARK_BLOCK(field,value,restore) do { field=value; weapon_tick(PAD_LEFT,PAD_LEFT); field=restore; weapon_tick(0,0); assert(loads==prior); } while(0)
++    PARK_BLOCK(map_load_state.file_handle,4,-1);
++    PARK_BLOCK(file_locked,1,0);
++    PARK_BLOCK(map_load_committed,1,0);
++    PARK_BLOCK(entity_loading,1,0);
++    PARK_BLOCK(sound_load_queue.step,1,0);
++    PARK_BLOCK(sound_load_queue.bgm_load_pending,1,0);
++    PARK_BLOCK(sound_load_queue.map_bank_load_pending,1,0);
++    PARK_BLOCK(sound_load_queue.entity_bank_load_pending,1,0);
++    for(i=1;i<12;++i) if(i!=MAP_LOAD_STEP_WAIT_FOR_SET_UP) {
++        PARK_BLOCK(map_load_state.step,i,MAP_LOAD_STEP_WAIT_FOR_SET_UP);
++    }
++#undef PARK_BLOCK
++    weapon_tick(PAD_LEFT,PAD_LEFT); assert(player_state.weapon==12 && loads==prior+1);
++    weapon_tick(0,0); weapon_chord(160,PAD_R2); assert(KF4Quick_GetWeaponCount()==2);
++    weapon_chord(160,PAD_L2); assert(KF4Quick_GetWeaponCount()==3);
++    map_load_state.step=MAP_LOAD_STEP_IDLE;
++    puts("PASS: real trace 205/160/162; step 4 blocks; parked step 5 permits nine switches; active file, committed entry, other steps and sound/entity vetoes preserved");
++}
+ static void test_weapons(void) {
+     int i, prior;
+     KF4Quick_ResetSession();clean_game();
+@@ -279,5 +326,5 @@
+ int main(void) {
+     report.type_and_length=3;pad_state.type=PAD_MODE_ANALOG;clean_game();item_list_cursor[0]=&cursor;owned_list_current[0]=&visible_cursor;
+     report.left_stick_x=report.left_stick_y=128;
+-    test_menu();test_cycle();test_use();test_weapons();return 0;
+-}
++    test_menu();test_cycle();test_use();test_weapons();test_parked_map();return 0;
++}

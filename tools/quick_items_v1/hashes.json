@@ -1,0 +1,22 @@
+{
+  "src/game/core/game_loop.c": [
+    "c65d327dd67bd68ee6e93cf2f1ebe0dedc43ec753af5c136107b1112cd2a200e",
+    "f7213a27631682c303e5a3a6057d7e758af212d84345464bcd7a1286b9078615"
+  ],
+  "src/game/player/player_update.c": [
+    "1c111b46ef0d36e7611eb6f7e8d546d04f16fca6afc9d17e2159e29881bf8e72",
+    "f919376d89532f1387fcf985adfb426e6fac656f2af005ba68490d7dd145e8ab"
+  ],
+  "src/game/ui/menu_screens.c": [
+    "75ba2711b106355e30c06b5e34436ceba1c03499b18f02e10d66011a2cb5829b",
+    "6759255dacd6b4967f98a53c0a53d66a5212ad80baad974dd4d5004d2a53f513"
+  ],
+  "src/mod/analog.c": [
+    "240d64504287fb04e1e19103a97eb73c4497353ec74c497605e743c4e2c8d8c5",
+    "28382378d0ac331554c3002fb1f7383e2dddee64b7b62a7cc49e5fb730fab288"
+  ],
+  "src/mod/quick_items.c": [
+    null,
+    "aa0db4bf52b4b8a6fd33a6f0d78198101b928e79490eabf92cd848e9a497dabc"
+  ]
+}

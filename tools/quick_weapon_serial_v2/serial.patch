@@ -1,0 +1,94 @@
+diff --git a/src/mod/quick_items.c b/src/mod/quick_items.c
+--- a/src/mod/quick_items.c
++++ b/src/mod/quick_items.c
+@@ -2,6 +2,13 @@
+  * inventory, scripting and sounds/effects. No writes to retail shortcut. */
+ #include "common.h"
+ #include <stdio.h>
++/* Temporary PCSX2 diagnostic: EE serial instead of DECI2 stdout. */
++#if defined(__mips__) || defined(__mips) || defined(mips)
++extern void kprintf(char *fmt, ...);
++#define QW_LOG kprintf
++#else
++#define QW_LOG printf
++#endif
+ #include "core/game.h"
+ #include "input/pad.h"
+ #include "player/player.h"
+@@ -54,6 +61,7 @@
+     weapon_count=weapon_selected=0;
+     KF4Quick_CancelGesture();
+     KF4Run_ResetPlayer();
++    QW_LOG("QW SERIAL V2 session-reset f=%u\n",frame_counter);
+ }
+ static int usable_item(int id) {
+     return id > 0 && id < ITEM_WEAPON_FIRST &&
+@@ -93,14 +101,14 @@
+  * loading vetoes intact. IDs in this log are absolute inventory IDs. */
+ static void weapon_trace(const char *tag, int arg) {
+     int i, id;
+-    printf("QW %s f=%u arg=%d cur=%d loaded=%d count=%d sel=%d slots=%d,%d,%d\n",
++    QW_LOG("QW %s f=%u arg=%d cur=%d loaded=%d count=%d sel=%d slots=%d,%d,%d\n",
+            tag, frame_counter, arg, player_state.weapon+ITEM_WEAPON_FIRST,
+            loaded_held_weapon+ITEM_WEAPON_FIRST, weapon_count, weapon_selected,
+            weapon_slots[0],weapon_slots[1],weapon_slots[2]);
+     for (i=0;i<QUICK_WEAPON_SLOTS;++i) {
+         id=weapon_slots[i];
+         if (id>=ITEM_WEAPON_FIRST && id<ITEM_WORN_FIRST)
+-            printf("QW slot %d id=%d owned=%d state=%d smith=%d\n",i+1,id,
++            QW_LOG("QW slot %d id=%d owned=%d state=%d smith=%d\n",i+1,id,
+                    item_counts.bytes[id],item_level_defs[id].state,
+                    weapon_level_records[id-ITEM_WEAPON_FIRST].in_smith_rings);
+     }
+@@ -175,7 +183,7 @@
+     if (direction==PAD_LEFT) {
+         if (modifiers==PAD_L2 || modifiers==PAD_R2) {
+             weapon_trace(modifiers==PAD_L2?"add-before":"remove-before",cursor->item_number);
+-            printf("QW menu id=%d owned=%d state=%d\n",cursor->item_number,
++            QW_LOG("QW menu id=%d owned=%d state=%d\n",cursor->item_number,
+                    item_counts.bytes[cursor->item_number],item_level_defs[cursor->item_number].state);
+             result=modifiers==PAD_L2?append_weapon(cursor->item_number):remove_weapon(cursor->item_number);
+             weapon_trace(modifiers==PAD_L2?"add-result":"remove-result",result);
+@@ -316,33 +324,33 @@
+     /* Ignore synthetic stick directions (not a physical Left press). */
+     if (!valid_pad(report) || !(report->pressed&PAD_LEFT)) return;
+     weapon_trace("cycle-before",0);
+-    printf("QW input held=%x pressed=%x pad=%x\n",report->held,report->pressed,pad_state.pressed);
+-    if (weapon_count<2) { printf("QW reject count\n"); return; }
++    QW_LOG("QW input held=%x pressed=%x pad=%x\n",report->held,report->pressed,pad_state.pressed);
++    if (weapon_count<2) { QW_LOG("QW reject count\n"); return; }
+     if (weapon_count>QUICK_WEAPON_SLOTS || weapon_selected>=weapon_count) {
+-        printf("QW reject corrupt ring\n"); return;
++        QW_LOG("QW reject corrupt ring\n"); return;
+     }
+     veto=weapon_switch_veto();
+     if (veto) {
+-        printf("QW veto=%d action=%d idle=%d magic=%d damage=%d map=%d sound=%d\n",
++        QW_LOG("QW veto=%d action=%d idle=%d magic=%d damage=%d map=%d sound=%d\n",
+             veto,player_state.item_action_step,player_state.frames_since_item_action,
+             game_status.magic_to_cast,recent_damage_frames,map_load_state.step,sound_load_queue.step);
+-        if (veto==1) printf("QW control=%d move=%d hold=%x pause=%d cooldown=%d dash=%d fade=%d\n",
++        if (veto==1) QW_LOG("QW control=%d move=%d hold=%x pause=%d cooldown=%d dash=%d fade=%d\n",
+             game_status.player_control,game_status.movement_input_enabled,game_status.update_hold_flags,
+             game_status.paused,game_status.item_use_cooldown,KF4Dash_IsActive(),screen_fade.step);
+-        if (veto==9) printf("QW sound pending bgm=%d map=%d entity=%d map-slot=%d next-slot=%d\n",
++        if (veto==9) QW_LOG("QW sound pending bgm=%d map=%d entity=%d map-slot=%d next-slot=%d\n",
+             sound_load_queue.bgm_load_pending,sound_load_queue.map_bank_load_pending,
+             sound_load_queue.entity_bank_load_pending,sound_load_queue.pending_map_slot!=NULL,sound_load_queue.next_map_slot!=NULL);
+         return;
+     }
+     if (report->held!=PAD_LEFT || report->pressed!=PAD_LEFT || !(pad_state.pressed&PAD_LEFT)) {
+-        printf("QW reject input\n"); return;
++        QW_LOG("QW reject input\n"); return;
+     }
+     weapon_sync();
+     for (i=1;i<weapon_count;++i) {
+         next=(weapon_selected+i)%weapon_count;
+         id=weapon_slots[next];
+-        if (!weapon_available(id)) { printf("QW skip slot=%d id=%d\n",next+1,id); continue; }
+-        printf("QW load slot=%d id=%d\n",next+1,id);
++        if (!weapon_available(id)) { QW_LOG("QW skip slot=%d id=%d\n",next+1,id); continue; }
++        QW_LOG("QW load slot=%d id=%d\n",next+1,id);
+         /* Finish any DMA referencing the old model before overwriting it. */
+         Packet_WaitForSend();
+         old_kind=weapon_defs[player_state.weapon].action_handler_index;
