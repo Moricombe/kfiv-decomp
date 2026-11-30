@@ -1,11 +1,14 @@
 # --- Never commit game data: disc images, executables, extracted files ---
-*.iso
-*.bin
-*.cue
-*.chd
-*.elf
-*.irx
-*.rom
+*.[iI][sS][oO]
+*.[bB][iI][nN]
+*.[cC][uU][eE]
+*.[cC][hH][dD]
+*.[eE][lL][fF]
+*.[iI][rR][xX]
+*.[rR][oO][mM]
+*.[dD][aA][tT]
+*.[tT][mM][xX]
+*.[tT][mM][rR]
 SLUS_*
 SLUS-*
 SLPS_*
@@ -13,12 +16,18 @@ SLES_*
 SYSTEM.CNF
 baserom/
 assets/
+/original/
+/unpacked/
+/overlay/
+/iso_backups/
+/native-menu-report/
 
 # --- Build output (contains disc-derived bytes) ---
 build/
 *.o
 *.a
 *.map
+*.log
 build.ninja
 objdiff.json
 .ninja_log
@@ -28,23 +37,16 @@ objdiff.json
 asm/
 config/undefined_*.txt
 config/auto/
+.splache
 
-# --- Local toolchain / env ---
+# --- Local toolchain, Python environment and caches ---
 tools/cc/
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+
+# --- Local editor settings ---
 .vscode/
 .idea/
 *.swp
-.splache
-
-# KFIV development artifacts
-*.log
-*.iso
-*.elf
-__pycache__/
-.venv/
-/build/
-/baserom/
-/iso_backups/

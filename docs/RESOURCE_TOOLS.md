@@ -1,0 +1,42 @@
+# Resource tools
+
+All commands run from the repository root using `.venv/bin/python`. Use only locally supplied original game resources. Never commit DAT, TMX, extracted textures or diagnostic previews. TMX and title tools require Pillow; the ISO tools require PyCdlib with the public `get_file_byte_extents` API. Pillow is not currently listed in the archived requirements; install it in the local environment when needed.
+
+## DAT repacking
+
+```bash
+.venv/bin/python tools/kf4_dat_pack.py ORIGINAL.DAT EXTRACTED NEW.DAT
+.venv/bin/python tools/kf4_dat_pack.py ORIGINAL.DAT OVERLAY NEW.DAT --overlay --dry-run
+```
+
+Use the original DAT as a read-only template. Output must be new and outside the input folder. Overlay replaces known paths only. Default layout preserves allocation sizes (0x8000-byte blocks); `--relayout` permits changed allocations only for supported contiguous layouts. Remove `--dry-run` to produce the overlay archive. For a full unchanged roundtrip verify with `cmp` and `sha256sum`. No ISO modification occurs.
+
+## Controls title and TMX
+
+```bash
+.venv/bin/python tools/kf4_tmx.py list ORIGINAL.tmx
+.venv/bin/python tools/kf4_tmx.py roundtrip ORIGINAL.tmx
+.venv/bin/python tools/kf4_tmx.py export ORIGINAL.tmx 18 Controls-original.png
+.venv/bin/python tools/make_controls_title.py ORIGINAL.tmx Controls.png
+.venv/bin/python tools/kf4_tmx.py import ORIGINAL.tmx 18 Controls.png NEW.tmx
+```
+
+Index 18 is the documented USA Controls title workflow. Preserve palette mode P, dimensions and indices. `--replace-palette` is optional and alpha conversion is not lossless. Use new output paths. The title generator checks the original input version.
+
+## Incremental resource deployment
+
+```bash
+.venv/bin/python tools/kf4_iso_resource.py TEST.iso ORIGINAL.DAT menu/menu.tmx NEW.tmx
+.venv/bin/python tools/kf4_iso_resource.py TEST.iso ORIGINAL.DAT menu/menu.tmx NEW.tmx --apply --backup NEW_BACKUP.tmx
+```
+
+Stop the game first. Only same-size members up to 16 MiB are supported; TOC and ISO/UDF extents must match. Use `--expect CURRENT.tmx` when replacing a previously modified member. To restore, use the trusted original member as replacement and the known current member with `--expect`; always use a fresh backup path. Do not boot after interrupted writes until verified recovery. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## Read-only diagnostics
+
+```bash
+.venv/bin/python tools/inspect_native_menu.py ORIGINAL.DAT LOCAL_REPORT_DIR
+.venv/bin/python tools/inspect_controls_parts.py ORIGINAL.DAT
+```
+
+Previews are not exact GS rendering and must remain local.
