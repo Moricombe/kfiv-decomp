@@ -6,6 +6,32 @@ The goal is to bring modern controls, quality-of-life improvements, and new game
 
 This project targets the original PlayStation 2 hardware rather than being a separate PC port.
 
+## Installation
+
+Download **KF4Enhanced.zip** from [Releases](../../releases) and extract its three files into one folder. You need your own original, unmodified USA DVD image (SLUS-20318). Other regions and translated/modified versions are not supported.
+
+Install [Python 3.10+](https://www.python.org/downloads/), [dumps2iso and mkps2iso](https://github.com/N4gtan/mkps2iso/releases), and [xdelta3](https://github.com/jmacd/xdelta/releases). Place the external executables beside the installer or on PATH. The archive's README.TXT contains full Windows/Linux instructions and gameplay controls. No PS2 toolchain is required.
+
+**Windows (PowerShell, Python 3.13 example):**
+
+```powershell
+py -3.13 -m pip install Pillow==12.3.0 pycdlib==1.22.0
+py -3.13 KF4E-Install.py "C:\Games\KFIV.iso" --opl
+```
+
+**Linux (Ubuntu/Debian example):**
+
+```sh
+sudo apt install python3 python3-venv xdelta3
+python3 -m venv .venv
+.venv/bin/python -m pip install Pillow==12.3.0 pycdlib==1.22.0
+.venv/bin/python KF4E-Install.py "/path/to/KFIV.iso" --opl
+```
+
+Use `--dvd` instead to retain original DUMMY padding. OPL mode is the default. The output is a new ISO beside the source unless an explicit output filename is supplied. Keep several GB of free disk space and back up your Memory Card. The installer never overwrites the original ISO or an existing output. Run `KF4E-Install.py --help` with your Python interpreter for all options.
+
+The automatic build and resulting image have been tested in PCSX2; full real-hardware and DVD-mode validation remain pending.
+
 ## Features
 
 ### Controls & Camera
