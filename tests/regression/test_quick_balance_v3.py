@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests of the actual Balance v3 C implementation."""
+"""Host tests of the native weight restoration and unrestricted Quick Slots."""
 import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2] / "tools"))

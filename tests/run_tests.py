@@ -10,7 +10,8 @@ REG = ROOT / 'tests/regression'
 CORE = ('test_build_repair_v1', 'test_fov_audit_fix', 'test_fov_font_fix',
         'test_iso_slot', 'test_kf4_dat_pack', 'test_mod_memory_v1',
         'test_pack', 'test_quick_balance_v3', 'test_quick_items_v1',
-        'test_quick_slots_ui_v1', 'test_save_persistence_v2')
+        'test_quick_slots_ui_v1', 'test_save_persistence_v2',
+        'test_quick_hud_probe')
 
 
 def main():

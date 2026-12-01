@@ -42,8 +42,7 @@ static int check_order;
 int File_IsLocked(void) { return file_locked; }
 int EntityPool_IsLoading(void) { return entity_loading; }
 void Packet_WaitForSend(void) { ++waits; if(check_order) { assert(call_order==0); call_order=1; } }
-extern void KF4Quick_RefreshWeight(void);
-void Player_RecomputeStats(void) { KF4Quick_RefreshWeight(); ++recomputes; if(check_order) { assert(call_order==1); call_order=2; } }
+void Player_RecomputeStats(void) { ++recomputes; if(check_order) { assert(call_order==1); call_order=2; } }
 void Player_LoadArmModels(void) { ++loads; if(check_order) { assert(call_order==2); call_order=3; } loaded_held_weapon=player_state.weapon; }
 void Player_Update(void) { ++updates; if(check_order) { assert(call_order==3); call_order=4; } }
 extern void KF4Quick_PlayerUpdate(void);
@@ -153,7 +152,7 @@ static void test_cycle(void) {
         tick(PAD_DOWN,PAD_DOWN,0);assert(KF4Quick_GetSelected()==i);
         tick(0,0,0);assert(KF4Quick_GetSelected()==(i+1)%8);
     }
-    for(i=1;i<30;++i) {
+    for(i=1;i<15;++i) {
         cycle();old=KF4Quick_GetSelected();
         tick(PAD_DOWN,PAD_DOWN,0);
         {int j;for(j=1;j<i;++j) tick(PAD_DOWN,0,0);}
@@ -161,7 +160,7 @@ static void test_cycle(void) {
     }
     cycle();prior=sound_calls;
     tick(PAD_DOWN,PAD_DOWN,0);
-    for(i=1;i<29;++i) tick(PAD_DOWN,0,0);
+    for(i=1;i<14;++i) tick(PAD_DOWN,0,0);
     assert(sound_calls==prior);tick(PAD_DOWN,0,0);assert(KF4Quick_GetSelected()==0&&sound_calls==prior+1);
     for(i=0;i<100;++i) tick(PAD_DOWN,0,0);
     tick(0,0,0);assert(KF4Quick_GetSelected()==0&&sound_calls==prior+1);
@@ -187,10 +186,10 @@ static void test_cycle(void) {
     assert(KF4Quick_GetSelected()==1);
     ++frame_counter;input(0,0);pad_state.held=PAD_DOWN;pad_state.pressed=PAD_DOWN;KF4Quick_Update(0);tick(0,0,0);
     assert(KF4Quick_GetSelected()==1);
-    tick(PAD_DOWN,PAD_DOWN,0);for(i=1;i<30;++i) tick(PAD_DOWN,0,0);tick(0,0,0);assert(KF4Quick_GetSelected()==0);
+    tick(PAD_DOWN,PAD_DOWN,0);for(i=1;i<15;++i) tick(PAD_DOWN,0,0);tick(0,0,0);assert(KF4Quick_GetSelected()==0);
     frame_counter=0xffffffffU-1;cycle();assert(KF4Quick_GetSelected()==1);
     chord(PAD_R2,0);assert(KF4Quick_GetSelected()==1&&KF4Quick_GetSlot(1)==3&&KF4Quick_GetCount()==7);
-    puts("PASS: all 1..29-tick short holds, 30-tick reset, no repeat or release double-action, reserved buttons, cancellation and frame wrap");
+    puts("PASS: all 1..14-tick short holds, 15-tick reset, no repeat or release double-action, reserved buttons, cancellation and frame wrap");
 }
 #define BLOCK(field,value) do { clean_game(); game_status.field=value; use_item(); assert(!game_status.bit6); } while(0)
 static void test_use(void) {

@@ -49,26 +49,7 @@ This project targets the original PlayStation 2 hardware rather than being a sep
 - [ ] In-game Quick Slots HUD
 - [ ] Persistent Quick Slots assignments on Memory Card
 
-### Tactical Capacity & Equipment Weight
-
-Implemented — currently undergoing gameplay testing and balancing.
-
-- [x] Dynamic weapon and magic slot capacity
-- [x] Equipment weight-dependent slot restrictions
-- [x] Physical and Magical attribute-based capacity bonuses
-- [x] Progressive Item Slot Weight based on character level
-- [x] Integration with the original equipment weight system
-- [x] Integration with dash stamina cost and dodge invulnerability
-- [x] Preservation of weight-locked slot assignments
-- [x] Automatic capacity restoration when equipment weight decreases
-- [x] Real-time weight and capacity preview in the Quick Slots menu
-- [ ] Comprehensive gameplay rebalancing
-
-The system is designed to introduce meaningful trade-offs between armor protection, mobility, combat flexibility, and access to consumables.
-
-Heavy equipment provides protection at the cost of tactical flexibility, while lighter equipment encourages a more mobile and adaptable playstyle.
-
-These trade-offs are intended to remain relevant throughout the entire game, including high-level characters.
+Quick Slots are a quality-of-life feature: assignments add no weight and do not impose tactical capacity limits. Native equipment weight, normal slot counts (3 weapons, 3 spells, 8 items) and switching safety checks remain intact.
 
 ## Default Quick Slot Controls
 
@@ -115,7 +96,6 @@ These trade-offs are intended to remain relevant throughout the entire game, inc
 - [ ] Native in-game Quick Slots HUD
 - [ ] Quick Slots selection and availability indicators
 - [ ] Consumable quantity indicators
-- [ ] Weight-locked slot indicators
 - [ ] Persistent Quick Slots assignments
 - [ ] Memory Card save extension and migration support
 - [ ] Adaptive head bobbing based on actual movement
@@ -124,14 +104,10 @@ These trade-offs are intended to remain relevant throughout the entire game, inc
 ### Gameplay Rebalancing
 
 - [ ] Rebalance quick weapon, magic and item switching
-- [ ] Fine-tune Tactical Capacity thresholds
-- [ ] Fine-tune Progressive Item Slot Weight scaling
-- [ ] Balance Physical and Magical attribute bonuses
 - [ ] Evaluate light, medium and heavy equipment playstyles
 - [ ] Evaluate special equipment sets and weight-reducing accessories
 - [ ] Review dash stamina cost and recovery duration
 - [ ] Review dodge invulnerability scaling
-- [ ] Balance the interaction between equipment weight, mobility and Quick Slots
 - [ ] Prevent excessive advantages and unintended gameplay exploits
 - [ ] Test early-game, mid-game and late-game progression
 - [ ] Preserve the original game's challenge and combat pacing
@@ -160,7 +136,7 @@ These trade-offs are intended to remain relevant throughout the entire game, inc
 
 **Work in progress — experimental development.**
 
-The core control enhancements, movement mechanics, Quick Slots system, and initial tactical weight mechanics have been implemented.
+The core control enhancements, movement mechanics, Quick Slots system, and Quick Slots assignment interface have been implemented.
 
 Development is currently focused on completing the in-game HUD, save persistence, gameplay balancing, and hardware compatibility testing.
 

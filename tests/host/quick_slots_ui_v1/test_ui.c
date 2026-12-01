@@ -11,7 +11,7 @@ SpritePacket *main_parts=main_test,*option_parts=option_test,*keyconf_parts=key_
 u32 main_part_count=43,option_part_count=35,keyconf_part_count=53,bright_part_count=12;
 static int blend, sprites, used[400], slot7_seen, slot8_seen, last_name_seen;
 static int title_glow_seen, tab_glow_seen, row_glow_seen, selection_base_seen;
-static char weight_line[65],capacity_line[65];
+static int weight_panel_seen;
 static int locked_seen;
 static void init_parts(void){
     int i;
@@ -47,11 +47,7 @@ s32 MenuText_SetColor(ColorBytes c){assert(c.alpha<=128);return 1;}
 s32 MenuText_DrawLine(u16 *p,s32 limit){int i,w=0;assert(limit>=0&&limit<=64);for(i=0;i<limit&&p[i]!=0xffff;++i){assert(!(p[i]&0xf000));w+=(p[i]&0x800)?glyph_width/2:glyph_width;}assert(p[i]==0xffff);assert(x>=0&&y>=0&&x+w<=640&&y+glyph_height<=224);assert(blend==0);if(x==40&&i==1&&p[0]==0x817)slot7_seen=1;
     if(x==40&&i==1&&p[0]==0x818)slot8_seen=1;
     if(x==348&&i==1&&p[0]==0x83a)last_name_seen=1;
-    if(x==53&&(y==152||y==163)){
-        char *out=y==152?weight_line:capacity_line;int j;
-        for(j=0;j<i;++j)out[j]=(char)(p[j]-0x800+32);
-        out[i]=0;
-    }
+    if(x==53&&(y==141||y==152||y==163))++weight_panel_seen;
     if(x==52&&i==1&&p[0]==0x82c)++locked_seen;
     ++draws;return i;}
 void MenuDraw_Bar(MenuCursorBar *b){assert(b->first.f.lo16>=0x6c00&&b->second.f.lo16<=0x9400);assert(b->first.f.mid16>=0x7900&&b->second.f.mid16<=0x8700);assert(b->first.f.lo16<b->second.f.lo16&&b->first.f.mid16<b->second.f.mid16);if(b->red==54&&b->green==82&&b->blue==88){assert(b->alpha==48&&blend==0);assert((b->second.f.mid16-b->first.f.mid16)==12*16||(b->second.f.mid16-b->first.f.mid16)==18*16);++selection_base_seen;}++bars;}
@@ -95,7 +91,7 @@ static void test_ui(void){
     item_name_defs[205].weight_tenths_of_pound=100;
     init_parts();ui(0);assert(native_frames==1&&draws>0&&used[313]==1);
     ui(PAD_SQUARE);assert(native_frames==1&&bars>0&&sprites>0);
-    assert(used[200]&&used[139]&&used[140]&&used[141]&&used[142]&&used[318]&&used[312]&&used[315]&&used[313]&&used[314]&&used[316]&&used[227]&&used[3]);
+    assert(used[200]&&used[139]&&used[140]&&used[141]&&used[142]&&used[318]&&used[312]&&used[315]&&used[313]&&used[314]&&used[316]&& !used[227]&&used[3]);
     assert(title_glow_seen==1&&tab_glow_seen==1&&row_glow_seen==1&&selection_base_seen==2);
     { union { SpritePacket sprite; TexturedRectDef rect; } uv; uv.sprite=bright_test[3]; assert(uv.rect.first_t==0.25f&&uv.rect.second_t==0.75f); }
     /* Equip remains untouched while the reserve list is edited. */
@@ -139,7 +135,7 @@ static void test_ui(void){
     assert(blend==0&&glyph_width==20&&glyph_height==11);
     assert(selection_base_seen>0&&row_glow_seen>0&&tab_glow_seen>0);
     puts("PASS: subdued selection base, cropped glow UV, alpha and row bounds, unchanged title and native sprite");
-    puts("PASS: native sprite indices, blend restore, live gauge crop, all eight assigned slots and candidate scrolling, missing-art fallback");
+    puts("PASS: native sprite indices, blend restore, all eight assigned slots and candidate scrolling, missing-art fallback");
     puts("PASS: dispatcher, native input release, one-shot tabs, assign/move/cancel/remove, close without input leak, other screens passthrough, bounded render coordinates");
 }
 static void test_directions(void){
@@ -158,19 +154,18 @@ static void test_directions(void){
     assert(loads==w+1&&mg_loads==m+1);
     puts("PASS: Left exclusively cycles magic, Right exclusively cycles weapons, opposite chord rejected");
 }
-static void test_balance_render(void){
+static void test_qol_render(void){
     int i;
     KF4Quick_ResetSession();clean_game();equip_test(55);
-    player_state.level=99;player_state.power_base=256;player_state.magic_base=255;player_state.max_weight=1869;
-    memset(item_name_defs,0,sizeof(item_name_defs));item_name_defs[205].weight_tenths_of_pound=336;
+    player_state.weight=336;player_state.max_weight=1;
     own(205);own(160);own(162);assert(KF4QuickUI_Assign(0,1,160)&&KF4QuickUI_Assign(0,2,162));
     for(i=1;i<=4;++i){own(i);assert(KF4QuickUI_Assign(2,i-1,i));}
     main_part_count=43;option_part_count=35;keyconf_part_count=53;bright_part_count=12;
     menu_mode=0;main_menu_state=0;menu_screen_handler=(void *)native_main;ui(0);
-    main_menu_state=1;locked_seen=0;ui(PAD_SQUARE);
-    assert(!strcmp(weight_line,"41.6 (+10.4)")&&!strcmp(capacity_line,"W1 M2 +1:W1 M2 83%"));
-    assert(locked_seen==2);assert(KF4QuickUI_Remove(2,0));ui(0);
-    assert(!strcmp(weight_line,"31.2 (+10.4)")&&!strcmp(capacity_line,"W2 M2 +1:W1 M2 77%"));
-    puts("PASS: live weight and next-slot capacity text, locked markers, immediate preview updates");
+    main_menu_state=1;locked_seen=weight_panel_seen=0;ui(PAD_SQUARE);
+    assert(!weight_panel_seen&&!locked_seen&&player_state.weight==336);
+    assert(KF4QuickUI_Remove(2,0));ui(0);
+    assert(!weight_panel_seen&&!locked_seen&&player_state.weight==336);
+    puts("PASS: no weight panel or locked markers, assignment leaves equipment weight intact");
 }
-int main(void){quick_old_main();test_api();test_ui();test_directions();test_balance_render();return 0;}
+int main(void){quick_old_main();test_api();test_ui();test_directions();test_qol_render();return 0;}

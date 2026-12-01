@@ -24,8 +24,8 @@ extern void KF4Run_ResetPlayer(void);
 extern int KF4Dash_IsActive(void);
 
 #define QUICK_ITEM_SLOTS 8
-/* 30 consecutive player updates; keep the tested gesture unchanged. */
-#define QUICK_HOLD_TICKS 30
+/* 15 consecutive player updates: short hold cycles, long hold resets. */
+#define QUICK_HOLD_TICKS 15
 static u8 quick_slots[QUICK_ITEM_SLOTS];
 #define QUICK_WEAPON_SLOTS 3
 /* Absolute item IDs (150 is the native empty hand). Current weapon is
@@ -65,46 +65,13 @@ static int usable_item(int id) {
         item_counts.bytes[id] != 0 && (item_level_defs[id].state & 1) &&
         !(item_common_defs[id].flags & 1);
 }
-/* Balance v3. All weights are tenths of the displayed pound. Native
- * accessory modifiers affect equipment only, never the quick-item surcharge. */
-static int clamp_int(int value,int low,int high) {
-    return value<low?low:value>high?high:value;
-}
-int KF4Quick_SlotWeight(void) {
-    int w=(clamp_int(player_state.level,1,99)*105+99)/100;
-    return w<8?8:w;
-}
-static int equipment_weight(int weapon) {
-    int i,w,ww;
-    ww=item_name_defs[weapon].weight_tenths_of_pound;
-    w=ww;
-    for(i=EQUIP_SHIELD;i<=EQUIP_BOOT;++i)
-        w+=item_name_defs[player_state.equipment[i]+ITEM_WORN_FIRST].weight_tenths_of_pound;
-    if(weapon==ITEM_ANCIENT_SWORD &&
-       player_state.equipment[EQUIP_SHIELD]==ITEM_WORN_INDEX(ITEM_ANCIENT_SHIELD) &&
-       player_state.equipment[EQUIP_HELM]==ITEM_WORN_INDEX(ITEM_ANCIENT_HELMET) &&
-       player_state.equipment[EQUIP_ARMOR]==ITEM_WORN_INDEX(ITEM_ANCIENT_ARMOR) &&
-       player_state.equipment[EQUIP_GAUNTLET]==ITEM_WORN_INDEX(ITEM_ANCIENT_GLOVES) &&
-       player_state.equipment[EQUIP_BOOT]==ITEM_WORN_INDEX(ITEM_ANCIENT_GREAVES)) w/=3;
-    for(i=EQUIP_RING;i<=EQUIP_AMULET;++i)
-        w+=item_name_defs[player_state.equipment[i]+ITEM_WORN_FIRST].weight_tenths_of_pound;
-    if(player_state.equipment[EQUIP_GAUNTLET]==ITEM_WORN_INDEX(ITEM_SACRED_GLOVES)) w-=ww/4;
-    if(player_state.equipment[EQUIP_GAUNTLET]==ITEM_WORN_INDEX(ITEM_BONE_HANDS)) w+=ww;
-    if(player_state.equipment[EQUIP_GAUNTLET]==ITEM_WORN_INDEX(ITEM_LORD_MYUS_GLOVES)) w-=ww/4;
-    if(player_state.equipment[EQUIP_BRACELET]==ITEM_WORN_INDEX(ITEM_FEATHER_BRACELET)) w=w*3/4;
-    return w;
-}
-/* Final six native clamps moved out of the fixed retail slot to make room
- * for the hook. Called once after the native stat rebuild resets weight. */
+/* Keep the existing retail-slot helper call and the original six clamps.
+ * Quick assignments never contribute to equipment weight. */
 void KF4Quick_FinalizeStats(void) {
     int i;
     for(i=0;i<6;++i) {
         if(player_state.ailment_defence[i]>100) player_state.ailment_defence[i]=100;
     }
-    player_state.weight+=quick_count*KF4Quick_SlotWeight();
-}
-void KF4Quick_RefreshWeight(void) {
-    player_state.weight=equipment_weight(player_state.weapon+ITEM_WEAPON_FIRST)+quick_count*KF4Quick_SlotWeight();
 }
 static int valid_pad(const PadReport *p) {
     return p != NULL && p->status == 0 && (p->type_and_length & 15) >= 1;
@@ -118,7 +85,6 @@ static int append_item(int id) {
     if (!usable_item(id) || quick_count>=QUICK_ITEM_SLOTS) return 0;
     for (i=0;i<quick_count;++i) if (quick_slots[i]==id) return 0;
     quick_slots[quick_count++]=(u8)id;
-    KF4Quick_RefreshWeight();
     return 1;
 }
 static int remove_selected(void) {
@@ -127,7 +93,6 @@ static int remove_selected(void) {
     for (i=quick_selected;i+1<quick_count;++i) quick_slots[i]=quick_slots[i+1];
     quick_slots[--quick_count]=0;
     if (quick_selected>=quick_count) quick_selected=0;
-    KF4Quick_RefreshWeight();
     return 1;
 }
 
@@ -143,42 +108,6 @@ static void weapon_sync(void) {
         if (weapon_slots[i]==id) { weapon_selected=i; return; }
     }
     weapon_slots[weapon_selected]=(u8)id;
-}
-/* Use the worst equipment configuration among owned assigned weapons,
- * with the current shield retained for the estimate. Native bow/shield
- * transitions can only reduce the carried shield weight. Reserve weapons
- * do not add their own full weight to the real character weight. */
-static void balance(int extra,int *load,int *wc,int *mc) {
-    int i,w,actual,worst,base,tactical,q,p,m;
-    s64 num,den;
-    weapon_sync();
-    actual=worst=equipment_weight(player_state.weapon+ITEM_WEAPON_FIRST);
-    for(i=0;i<weapon_count && i<QUICK_WEAPON_SLOTS;++i) {
-        if(!weapon_available(weapon_slots[i])) continue;
-        w=equipment_weight(weapon_slots[i]);
-        if(w>worst) worst=w;
-    }
-    base=(int)((f32)(clamp_int(player_state.power_base,0,999)*3+80)*KILOGRAMS_TO_POUNDS);
-    tactical=clamp_int(base,400,550);
-    q=clamp_int(quick_count+extra,0,QUICK_ITEM_SLOTS)*KF4Quick_SlotWeight();
-    p=clamp_int(player_state.power_base-20,0,80);
-    m=clamp_int(player_state.magic_base-20,0,80);
-    /* Exact thresholds, in eighths of a percentage point. No float rounding
-     * at the 40/70/85 percent boundaries. */
-    den=(s64)base*tactical;
-    num=((s64)worst*base+(s64)q*tactical)*800;
-    *load=(int)(num/(den*8));
-    if(actual+q>player_state.max_weight) { *wc=*mc=1; return; }
-    *wc=num<(320+p)*den?3:num<(560+p)*den?2:1;
-    *mc=num<(320+m)*den?3:num<(680+m)*den?2:1;
-}
-void KF4QuickBalance_Get(int extra,int *load,int *wc,int *mc) {
-    balance(extra,load,wc,mc);
-}
-static int allowed_slot(int slot,int active,int cap) {
-    if(slot==active) return 1;
-    if(active<0) return slot<cap;
-    return slot-(slot>active)<cap-1;
 }
 int KF4Quick_GetWeaponCount(void) { return weapon_count?weapon_count:1; }
 int KF4Quick_GetWeaponSlot(int slot) {
@@ -442,7 +371,7 @@ static int weapon_switch_veto(void) {
 }
 static void cycle_weapon(void) {
     PadReport *report;
-    int i, next, id, old_kind, load, wc, mc;
+    int i, next, id, old_kind;
     PlayerItemDef *def;
     report=Pad_GetReport(0,0);
     /* Ignore synthetic stick directions (not a physical Right press). */
@@ -451,11 +380,10 @@ static void cycle_weapon(void) {
     if (weapon_switch_veto()) return;
     if (report->held!=PAD_RIGHT || report->pressed!=PAD_RIGHT || !(pad_state.pressed&PAD_RIGHT)) return;
     weapon_sync();
-    balance(0,&load,&wc,&mc);
     for (i=1;i<weapon_count;++i) {
         next=(weapon_selected+i)%weapon_count;
         id=weapon_slots[next];
-        if (!allowed_slot(next,weapon_selected,wc) || !weapon_available(id)) continue;
+        if (!weapon_available(id)) continue;
         /* Finish any DMA referencing the old model before overwriting it. */
         Packet_WaitForSend();
         old_kind=weapon_defs[player_state.weapon].action_handler_index;
@@ -488,15 +416,14 @@ static void cycle_weapon(void) {
 }
 static void cycle_magic(void) {
     PadReport *report=Pad_GetReport(0,0);
-    int i, next, id, load, wc, mc, current=magic_family(player_state.equipped_magic);
+    int i, next, id, current=magic_family(player_state.equipped_magic);
     if (!valid_pad(report) || report->held!=PAD_LEFT || report->pressed!=PAD_LEFT || !(pad_state.pressed&PAD_LEFT)) return;
     if (!magic_count || magic_count>QUICK_MAGIC_SLOTS || magic_selected>=magic_count || weapon_switch_veto()) return;
     magic_sync();
-    balance(0,&load,&wc,&mc);
     for (i=current?1:0;i<magic_count;++i) {
         next=current?(magic_selected+i)%magic_count:i;
         id=magic_id(magic_slots[next]);
-        if (!allowed_slot(next,current?magic_selected:-1,mc) || !id || magic_family(id)==current) continue;
+        if (!id || magic_family(id)==current) continue;
         Packet_WaitForSend();
         player_state.equipped_magic=id;
         player_state.charging_magic=id;
@@ -544,12 +471,6 @@ int KF4QuickUI_Active(int tab) {
     }
     return -1;
 }
-int KF4QuickUI_Locked(int tab,int slot) {
-    int load,wc,mc;
-    if(tab==KF4_Q_ITEMS || slot<0 || slot>=KF4QuickUI_Count(tab)) return 0;
-    balance(0,&load,&wc,&mc);
-    return !allowed_slot(slot,KF4QuickUI_Active(tab),tab==KF4_Q_WEAPONS?wc:mc);
-}
 int KF4QuickUI_Available(int tab,int id) {
     if (tab==KF4_Q_ITEMS) return usable_item(id);
     if (tab==KF4_Q_WEAPONS) return id>ITEM_WEAPON_FIRST && weapon_available(id);
@@ -590,7 +511,6 @@ int KF4QuickUI_Assign(int tab,int slot,int id) {
     ui_materialize(tab);
     ui_ring(tab)[slot]=(u8)id;
     if (slot==n) ++*ui_count(tab);
-    if(tab==KF4_Q_ITEMS) KF4Quick_RefreshWeight();
     return 1;
 }
 int KF4QuickUI_Remove(int tab,int slot) {
@@ -602,7 +522,6 @@ int KF4QuickUI_Remove(int tab,int slot) {
     ring[--*count]=0;
     if (slot<*selected) --*selected;
     if (*selected>=*count) *selected=0;
-    if(tab==KF4_Q_ITEMS) KF4Quick_RefreshWeight();
     return 1;
 }
 int KF4QuickUI_Move(int tab,int from,int to) {

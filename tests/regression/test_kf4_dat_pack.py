@@ -5,7 +5,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2] / "tools"))
 import struct
 import tempfile
 from pathlib import Path
-from kf4_dat_pack import pack, read_layout, ALIGN, TOC_LIMIT
+from kf4_dat_pack import pack, append_resources, read_layout, ALIGN, TOC_LIMIT
 
 
 def must_fail(fn):
@@ -73,6 +73,41 @@ def main():
         must_fail(lambda: pack(bad, extracted, root/'badout.dat'))
         assert archive.read_bytes() == data
         print('PASS: existing output, missing files, overlapping extents rejected; source intact')
+        # Append uses only explicitly verified zero TOC padding.
+        clean = bytearray(data)
+        clean[192:320] = bytes(128)
+        template = root / 'append-source.dat'
+        template.write_bytes(clean)
+        names = ['menu/quickhud.bin', 'menu/second.bin']
+        contents = [b'Q' * (ALIGN + 1), b'R' * 17]
+        for name, payload in zip(names, contents):
+            (overlay / name).write_bytes(payload)
+        out = root / 'append.dat'
+        append_resources(template, overlay, out, names, dry_run=True)
+        assert not out.exists()
+        append_resources(template, overlay, out, names)
+        result = out.read_bytes()
+        assert result[8:192] == clean[8:192]
+        assert result[320:len(clean)] == clean[320:]
+        with out.open('rb') as fp:
+            _, rows, size = read_layout(fp)
+        assert len(rows) == 4 and size == len(clean) + 3*ALIGN
+        for row, name, payload in zip(rows[2:], names, contents):
+            assert row['name'] == name and row['size'] == len(payload)
+            assert result[row['offset']:row['offset']+row['padded']] == payload.ljust(row['padded'], b'\0')
+        assert template.read_bytes() == clean
+        print('PASS: append multiple members, dry run, original TOC records, payload and padding preserved')
+        for bad_names in ([names[0], names[0].upper()], ['MENU/MENU.TMX'], ['../escape'], ['a'*52], ['missing.bin']):
+            must_fail(lambda: append_resources(template, overlay, root/'reject.dat', bad_names))
+            assert not (root/'reject.dat').exists()
+        (overlay/'empty.bin').touch()
+        must_fail(lambda: append_resources(template, overlay, root/'reject.dat', ['empty.bin']))
+        must_fail(lambda: append_resources(archive, overlay, root/'reject.dat', names))
+        must_fail(lambda: append_resources(template, overlay, out, names))
+        must_fail(lambda: append_resources(template, overlay, root/'reject.dat', names*1024))
+        assert not (root/'reject.dat').exists()
+        print('PASS: duplicate, unsafe, missing, empty, nonzero TOC, full TOC and existing output rejected')
+
 
 if __name__ == '__main__':
     main()

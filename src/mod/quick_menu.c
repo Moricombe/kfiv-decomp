@@ -141,37 +141,6 @@ static void icon(int which,int x,int y) {
 static void hint(int which,int x,int y,const char *label) {
     icon(which,x,y);text(x+22,y,label,0);
 }
-/* Fixed point formatting without libc printf or new texture resources. */
-static char *digits(char *out,int value) {
-    char tmp[10];int n=0;
-    do {tmp[n++]=(char)('0'+value%10);value/=10;} while(value && n<10);
-    while(n) *out++=tmp[--n];
-    return out;
-}
-static char *weight_digits(char *out,int value) {
-    out=digits(out,value/10);*out++='.';*out++=(char)('0'+value%10);return out;
-}
-static void weight_preview(void) {
-    const SpritePacket *bar=option_part(27);
-    SpritePacket crop;
-    int load,w,m,next_load,nw,nm,fill,n=KF4QuickUI_Count(KF4_Q_ITEMS),per=KF4Quick_SlotWeight();
-    char line[28],*p;
-    KF4QuickBalance_Get(0,&load,&w,&m);
-    KF4QuickBalance_Get(1,&next_load,&nw,&nm);
-    frame(36,136,270,47,1);
-    text(53,141,"Item Slot Weight",0);
-    p=weight_digits(line,n*per);*p++=' ';*p++='(';*p++='+';p=weight_digits(p,per);*p++=')';*p=0;
-    text(53,152,line,0);
-    p=line;*p++='W';*p++=(char)('0'+w);*p++=' ';*p++='M';*p++=(char)('0'+m);
-    if(n<8){*p++=' ';*p++='+';*p++='1';*p++=':';*p++='W';*p++=(char)('0'+nw);*p++=' ';*p++='M';*p++=(char)('0'+nm);}
-    *p++=' ';p=digits(p,load>999?999:load);*p++='%';*p=0;text(53,163,line,0);
-    fill=load>100?196:load*196/100;
-    rect(70,173,196,4,0x16,0x24,0x36,128,0x493e4);
-    if(fill>0 && bar) {
-        crop=*bar;crop.second_s=(f32)fill/196.0f;
-        sprite(&crop,70,173,fill,4,128,128,128,128);
-    } else if(fill>0) rect(70,173,fill,4,0x50,0x90,0xc0,128,0x493e5);
-}
 static void number(int x,int y,int n,int tone) {
     char s[4];int i=0;
     if(n>999)n=999;
@@ -209,7 +178,7 @@ static void begin(void) {
 }
 static void draw(void) {
     int i,id,y,n=KF4QuickUI_Count(tab),limit=KF4QuickUI_Limit(tab),active=KF4QuickUI_Active(tab);
-    int usable,selected,locked; char s[2];
+    int usable,selected; char s[2];
     const SpritePacket *panel=option_part(0);
     Menu_SetBlendMode(0);font();
     if(panel) sprite(panel,8,3,624,218,36,54,84,128);
@@ -239,11 +208,9 @@ static void draw(void) {
         s[0]=(char)('1'+i);s[1]=0;text(40,y,s,selected?1:0);
         if(i==active && i!=move_from)text(52,y,">",0);
         if(i==move_from)text(52,y,"*",0);
-        locked=KF4QuickUI_Locked(tab,i);
-        if(locked && i!=move_from)text(52,y,"L",2);
         usable=id && (KF4QuickUI_Available(tab,id) || (i==active && tab!=KF4_Q_ITEMS));
         if(i==n)text(66,y,"+ Add",selected?1:2);
-        else name(66,y,id,usable && !locked?(selected?1:0):2);
+        else name(66,y,id,usable?(selected?1:0):2);
         if(tab==KF4_Q_ITEMS && id)number(278,y,item_counts.bytes[id],usable?0:2);
     }
     for(i=0;i<PAGE && top+i<total;++i) {
@@ -257,7 +224,6 @@ static void draw(void) {
     else { number(478,50,choice+1,0);text(513,50,"/",0);number(528,50,total,0);
         if(top>0)text(580,50,"^",0);
         if(top+PAGE<total)text(595,50,"v",0); }
-    weight_preview();
     rect(32,183,576,1,0x60,0x80,0xa0,82,0x493e4);
     if(move_from>=0){
         text(40,187,"Up / Down: Move",0);hint(ICON_CROSS,245,187,"Confirm");hint(ICON_CIRCLE,400,187,"Cancel");
@@ -268,7 +234,7 @@ static void draw(void) {
         hint(ICON_TRIANGLE,330,187,"Move");hint(ICON_CIRCLE,475,187,"Back");
     }
     if(tab==KF4_Q_ITEMS)text(40,200,"> Selected  * Assigned   Hold Down: First item",0);
-    else text(40,200,"> Active  * Assigned  L: Weight locked",0);
+    else text(40,200,"> Active  * Assigned",0);
     restore_font();
 }
 static void step(void) {

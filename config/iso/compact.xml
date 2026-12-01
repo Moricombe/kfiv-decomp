@@ -1,0 +1,28 @@
+<iso_project image_name="aKF4test.iso" serial="SLUS-20318" region="america">
+    <identifiers system="PLAYSTATION" application="PLAYSTATION" publisher="FROMSOFTWARE" copyright="FROMSOFTWARE" creation_date="2002011700000000+36"/>
+    <layer>
+        <directory_tree source="original">
+            <file name="system.cnf" date="20020117153250" order="0"/>
+            <file name="SLUS_203.18" date="20020117233308" order="1"/>
+            <file name="ioprp224.img" date="20010419142508" order="4"/>
+            <dir name="iop" date="20010625073854" order="2">
+                <file name="fsiopsnd.irx" date="20010530112610"/>
+                <file name="libsd.irx" date="20010403182734"/>
+                <file name="mcman.irx" date="20010419141418"/>
+                <file name="mcserv.irx" date="20010419141418"/>
+                <file name="modhsyn.irx" date="20010424113140"/>
+                <file name="modmidi.irx" date="20010406115552"/>
+                <file name="padman.irx" date="20010406115552"/>
+                <file name="sdrdrv.irx" date="20010406115552"/>
+                <file name="sio2man.irx" date="20010406115552"/>
+            </dir>
+            <dir name="data" date="20011126144724" order="3">
+                <file name="title.ads" date="20010705152242" order="4"/>
+                <file name="kf4staff.pss" date="20011127180524" order="3"/>
+                <file name="kf4ed.pss" date="20011213150004" order="1"/>
+                <file name="kf4op.pss" date="20011105170650" order="2"/>
+                <file name="kf4.dat" date="20020117213156" order="0"/>
+            </dir>
+        </directory_tree>
+    </layer>
+</iso_project>

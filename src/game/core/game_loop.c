@@ -71,7 +71,9 @@
 #define CAMERA_PROJECTION_OFFSCREEN 1
 
 
-extern void KF4Quick_ResetSession(void);
+extern void KF4QuickHud_ResetSession(void);
+extern void KF4QuickHud_DrawHud(void);
+extern void KF4QuickHud_DrawFrame(int arg);
 extern void KF4Quick_PlayerUpdate(void);
 extern void KF4Dash_OpenRequestedMenu(void);
 extern void KF4Dash_MapChange(void);
@@ -79,7 +81,7 @@ extern void KF4Dash_MapChange(void);
 /* Resets every game system for a new session; a loaded save is then applied on top. */
 void GameLoop_ResetSystems(int arg) {
     Game_ResetProgress();
-    KF4Quick_ResetSession();
+    KF4QuickHud_ResetSession();
     Ini_Load(arg);
     Game_NormalizeStartState();
     Player_RecomputeStats();
@@ -183,7 +185,7 @@ void GameLoop_Run(int arg) {
         GsDraw_QueueVu1Matrix(world_screen_matrix);
         WeaponTrail_Update();
         if (!(game_status.bit12 && game_status.bit13)) {
-            GameLoop_DrawFrame(1);
+            KF4QuickHud_DrawFrame(1);
             Packet_WaitForSend();
         }
         MapItem_UpdatePickup();
@@ -396,7 +398,7 @@ void GameLoop_DrawFrame(int arg) {
             Game_TintScreen(0x5E, 0x87, 0x92);
         }
     }
-    Hud_Draw();
+    KF4QuickHud_DrawHud();
     if (map_draw_state.screen_fill_alpha > 0) {
         GsDraw_FillScreen(map_draw_state.screen_fill_red, map_draw_state.screen_fill_green, map_draw_state.screen_fill_blue,
                           map_draw_state.screen_fill_alpha, map_draw_state.screen_fill_blend);

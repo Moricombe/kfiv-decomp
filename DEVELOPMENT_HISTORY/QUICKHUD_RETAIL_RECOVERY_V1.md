@@ -1,0 +1,3 @@
+# QuickHUD retail slot recovery v1
+
+Animation v1 builds and runs, but GameLoop_Run is 1072 bytes versus its 1064-byte retail slot. This relocates the entire game_loop.c unit. Replace the consecutive KF4QuickHud_Update and GameLoop_DrawFrame calls with one extension wrapper, preserving their order, argument, and frame boundary. No change to DMA, HUD appearance, resource format, gameplay, or MEM_END. Host regression checks wrapper order and ordinary cache reads. EE slot fit remains to be verified on the original toolchain. Native quantity glyphs are a separate follow-up; this patch retains the current seven-segment rendering.

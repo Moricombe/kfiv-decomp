@@ -11,6 +11,14 @@ All commands run from the repository root using `.venv/bin/python`. Use only loc
 
 Use the original DAT as a read-only template. Output must be new and outside the input folder. Overlay replaces known paths only. Default layout preserves allocation sizes (0x8000-byte blocks); `--relayout` permits changed allocations only for supported contiguous layouts. Remove `--dry-run` to produce the overlay archive. For a full unchanged roundtrip verify with `cmp` and `sha256sum`. No ISO modification occurs.
 
+### Append new members (v2)
+
+```bash
+.venv/bin/python tools/kf4_dat_pack.py ORIGINAL.DAT OVERLAY NEW.DAT --append menu/quickhud.bin --dry-run
+```
+
+Remove `--dry-run` to write the archive. Repeat `--append PATH` for multiple new members. This mode is separate from `--overlay` and `--relayout`. It requires zero-filled space for the new TOC records within the original 128 KiB runtime buffer and before the first payload. Existing names (case-insensitive), unsafe paths, empty inputs and 32-bit overflow are rejected. Existing member records, offsets, payloads and padding are preserved; the original archive is read-only. The output is verified against the source and new payloads. An expanded DAT needs separate ISO/UDF deployment validation; do not use the fixed-size ISO patcher to expand it.
+
 ## Controls title and TMX
 
 ```bash
