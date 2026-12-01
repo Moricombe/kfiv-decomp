@@ -14,14 +14,14 @@ This project targets the original PlayStation 2 hardware rather than being a sep
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/01. New HUD Elements.png" width="49%">
-  <img src="docs/screenshots/02. System - QuickSlots.png" width="49%">
-  <img src="docs/screenshots/03. Settings - FOV.png" width="49%">
-  <img src="docs/screenshots/04. Settings - Controls - Keys.png" width="49%">
-  <img src="docs/screenshots/05. Settings - Controls - Analogs.png" width="49%">
-  <img src="docs/screenshots/06. QuickSlots - Weapons.png" width="49%">
-  <img src="docs/screenshots/07. QuickSlots - Magic.png" width="49%">
-  <img src="docs/screenshots/08. QuickSlots - Items.png" width="49%">
+  <img src="docs/Screenshots/01. New HUD Elements.png" width="49%">
+  <img src="docs/Screenshots/02. System - QuickSlots.png" width="49%">
+  <img src="docs/Screenshots/03. Settings - FOV.png" width="49%">
+  <img src="docs/Screenshots/04. Settings - Controls - Keys.png" width="49%">
+  <img src="docs/Screenshots/05. Settings - Controls - Analogs.png" width="49%">
+  <img src="docs/Screenshots/06. QuickSlots - Weapons.png" width="49%">
+  <img src="docs/Screenshots/07. QuickSlots - Magic.png" width="49%">
+  <img src="docs/Screenshots/08. QuickSlots - Items.png" width="49%">
 </p>
 
 </details>
