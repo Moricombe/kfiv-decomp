@@ -1,4 +1,4 @@
-/* KF IV Enhanced: session-only item, weapon and magic rings. Retail owns
+/* KF IV Enhanced: persistent item, weapon and magic rings. Retail owns
  * item use, casting, inventory, scripting and sounds/effects. */
 #include "common.h"
 #include "core/game.h"
@@ -536,4 +536,64 @@ int KF4QuickUI_Move(int tab,int from,int to) {
     else if (from<active && active<=to) --*selected;
     else if (to<=active && active<from) ++*selected;
     return 1;
+}
+
+/* Save v3 payload: counts[3], selected[3], then 8/3/3 byte IDs.
+ * Order is items, weapons, magic. A zero-count ring is all zero. Validate
+ * only structural properties here: Game_ReadSaveImage restores inventory
+ * and spell levels AFTER KF4Save_ReadSettings. Runtime gates remain the
+ * authority for availability (including temporarily exhausted items). */
+static int save_id_ok(int kind,int id) {
+    if(kind==0) return id>0 && id<ITEM_WEAPON_FIRST &&
+        !(id>=ITEM_ARROW && id<=ITEM_WIDDAS_ARROW);
+    if(kind==1) return id>=ITEM_WEAPON_FIRST && id<ITEM_WORN_FIRST;
+    return id>=1 && id<=30;
+}
+int KF4QuickSave_Valid(const u8 *p) {
+    int kind,i,j,n,limit,offset=6;
+    for(kind=0;kind<3;++kind) {
+        limit=kind==0?8:3; n=p[kind];
+        if(n>limit || (n?p[3+kind]>=n:p[3+kind]!=0)) return 0;
+        for(i=0;i<limit;++i) {
+            if(i>=n) { if(p[offset+i]) return 0; continue; }
+            if(!save_id_ok(kind,p[offset+i])) return 0;
+            for(j=0;j<i;++j) if(p[offset+j]==p[offset+i]) return 0;
+        }
+        offset+=limit;
+    }
+    return 1;
+}
+/* Reconcile manual equipment in the snapshot, never change the live ring
+ * or equip a weapon/spell as a side effect of serializing it. */
+static void save_sync(u8 *p,int kind,int offset,int id) {
+    int i,n=p[kind];
+    if(!n || !save_id_ok(kind,id)) return;
+    for(i=0;i<n;++i) if(p[offset+i]==id) { p[3+kind]=(u8)i; return; }
+    p[offset+p[3+kind]]=(u8)id;
+}
+void KF4QuickSave_Write(u8 *p) {
+    int i;
+    for(i=0;i<KF4_QUICK_SAVE_SIZE;++i) p[i]=0;
+    p[0]=quick_count; p[1]=weapon_count; p[2]=magic_count;
+    p[3]=quick_selected; p[4]=weapon_selected; p[5]=magic_selected;
+    for(i=0;i<8 && i<quick_count;++i) p[6+i]=quick_slots[i];
+    for(i=0;i<3 && i<weapon_count;++i) p[14+i]=weapon_slots[i];
+    for(i=0;i<3 && i<magic_count;++i) p[17+i]=magic_slots[i];
+    if(!KF4QuickSave_Valid(p)) return;
+    save_sync(p,1,14,player_state.weapon+ITEM_WEAPON_FIRST);
+    save_sync(p,2,17,magic_family(player_state.equipped_magic));
+}
+void KF4QuickSave_Read(const u8 *p) {
+    int i;
+    /* Always clear old session data, even if the record is absent. */
+    quick_count=weapon_count=magic_count=0;
+    quick_selected=weapon_selected=magic_selected=0;
+    menu_chord=0; KF4Quick_CancelGesture();
+    for(i=0;i<8;++i) quick_slots[i]=0;
+    for(i=0;i<3;++i) weapon_slots[i]=magic_slots[i]=0;
+    if(!p || !KF4QuickSave_Valid(p)) return;
+    quick_count=p[0]; weapon_count=p[1]; magic_count=p[2];
+    quick_selected=p[3]; weapon_selected=p[4]; magic_selected=p[5];
+    for(i=0;i<8;++i) quick_slots[i]=p[6+i];
+    for(i=0;i<3;++i) { weapon_slots[i]=p[14+i]; magic_slots[i]=p[17+i]; }
 }

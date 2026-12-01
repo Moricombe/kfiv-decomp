@@ -1,4 +1,4 @@
-/* KF IV USA Enhanced save extension v2 (reads v1). No heap allocation or card I/O.
+/* KF IV USA Enhanced save extension v3 (reads v1/v2). No heap allocation or card I/O.
  * The stock writer clears the image before this call and generates the
  * inner checksums afterwards. The stock MC writer covers the whole payload.
  * All offsets refer to the decoded image, NOT the checked MC file. */
@@ -6,6 +6,7 @@
 #include "core/game.h"
 #include "input/pad.h"
 #include "input/input.h"
+#include "quick_slots.h"
 
 #define SAVE_PAYLOAD 0x15400
 #define SAVE_STATE 0x14080
@@ -13,7 +14,12 @@
 #define EXT_SIZE 64
 #define LEGACY_ACTION_COUNT 6
 #define RUN_OFFSET 42
-#define EXT_VERSION 2
+#define EXT_VERSION 3
+#define QUICK_OFFSET 44
+
+#if QUICK_OFFSET + KF4_QUICK_SAVE_SIZE != EXT_SIZE
+#error Invalid KF4E v3 record size
+#endif
 #define ANALOG_COUNT 8
 #define ALLOWED (PAD_L1|PAD_L2|PAD_R1|PAD_R2|PAD_CROSS|PAD_SQUARE|PAD_TRIANGLE|PAD_CIRCLE|PAD_SELECT|PAD_L3|PAD_R3)
 
@@ -64,11 +70,13 @@ static int valid_values(const u8 *p, unsigned version) {
         if(KF4Analog_AdjustSetting(i,(int)v,0)!=(int)v) return 0;
     }
     if(p[40]<60 || p[40]>90) return 0;
-    if(version==2) {
+    if(version>=2) {
         v=get16(p+RUN_OFFSET);
         if(!v || (v&(v-1)) || (v&~(unsigned)ALLOWED) || (used&v)) return 0;
         if(p[41]) return 0;
-        for(i=44;i<EXT_SIZE;++i) if(p[i]) return 0;
+        if(version==2) {
+            for(i=QUICK_OFFSET;i<EXT_SIZE;++i) if(p[i]) return 0;
+        } else if(!KF4QuickSave_Valid(p+QUICK_OFFSET)) return 0;
     } else {
         for(i=41;i<EXT_SIZE;++i) if(p[i]) return 0;
     }
@@ -78,7 +86,7 @@ static int valid_record(const u8 *p) {
     int i;
     unsigned version=get16(p+4);
     for(i=0;i<4;++i) if(p[i]!=signature[i]) return 0;
-    return (version==1 || version==EXT_VERSION) && get16(p+6)==EXT_SIZE &&
+    return (version==1 || version==2 || version==EXT_VERSION) && get16(p+6)==EXT_SIZE &&
            get32(p+8)==record_crc(p) && valid_values(p,version);
 }
 static void reset_settings(void) {
@@ -99,6 +107,7 @@ void KF4Save_WriteSettings(u8 *image) {
     for(i=0;i<ANALOG_COUNT;++i) put16(p+24+2*i,KF4Analog_GetSetting(i));
     p[40]=(u8)KF4Fov_Get();
     put16(p+RUN_OFFSET,kf4_run_button);
+    KF4QuickSave_Write(p+QUICK_OFFSET);
     /* Never serialize an invalid profile. Leave an absent record rather
      * than silently modify the live settings or write a partial profile. */
     if(!valid_values(p,EXT_VERSION)) {
@@ -124,9 +133,13 @@ void KF4Save_ReadSettings(const u8 *image) {
     /* Every load resets the previous session's values, including when
      * loading a retail/older Enhanced save or an unknown record version. */
     reset_settings();
-    if(get32(image)!=SAVE_PAYLOAD || get32(image+4)!=SAVE_STATE || !valid_record(p)) return;
+    if(get32(image)!=SAVE_PAYLOAD || get32(image+4)!=SAVE_STATE || !valid_record(p)) {
+        KF4QuickSave_Read(NULL);
+        return;
+    }
     for(i=0;i<LEGACY_ACTION_COUNT;++i) *actions[i]=(u16)get16(p+12+2*i);
     for(i=0;i<ANALOG_COUNT;++i) KF4Analog_SetSetting(i,get16(p+24+2*i));
     KF4Fov_Set(p[40]);
     kf4_run_button=get16(p+4)==1 ? migrate_run(p) : (u16)get16(p+RUN_OFFSET);
+    KF4QuickSave_Read(get16(p+4)==EXT_VERSION ? p+QUICK_OFFSET : NULL);
 }

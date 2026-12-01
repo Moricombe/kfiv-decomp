@@ -13,4 +13,9 @@ int KF4QuickUI_NameId(int tab, int id);
 int KF4QuickUI_Assign(int tab, int slot, int id);
 int KF4QuickUI_Remove(int tab, int slot);
 int KF4QuickUI_Move(int tab, int from, int to);
+/* Serialized v3 ring payload, not a C struct (stable byte layout). */
+#define KF4_QUICK_SAVE_SIZE 20
+int KF4QuickSave_Valid(const unsigned char *p);
+void KF4QuickSave_Write(unsigned char *p);
+void KF4QuickSave_Read(const unsigned char *p); /* NULL clears all rings */
 #endif

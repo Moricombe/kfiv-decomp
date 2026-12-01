@@ -284,6 +284,8 @@ int Gold_Drop(Vector4 *position, Vector4 *rotation, int map, int amount, int obj
 }
 
 /* Drops the gold of an entity near it: half of EntityParams.gold for sure, the rest by chance. */
+extern int KF4Gold_DropFromEntity(Vector4 *position, Vector4 *rotation, Entity *entity, int amount);
+
 int Gold_DropFromEntity(Entity *entity) {
     Vector4 position;
     Vector4 rotation;
@@ -312,7 +314,7 @@ int Gold_DropFromEntity(Entity *entity) {
     rotation.x = 0.0f;
     rotation.y = rand() * TWO_PI * RAND_SCALE - PI;
     rotation.z = 0.0f;
-    return Gold_Drop(&position, &rotation, entity->group_id, amount, 0, TRUE, TRUE);
+    return KF4Gold_DropFromEntity(&position, &rotation, entity, amount);
 }
 
 /* Returns the first map actor of the slot that is not in use, or NULL. */
