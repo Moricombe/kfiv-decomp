@@ -56,9 +56,10 @@ int File_Read(int fd, void *buf, int size) {
     copy(buf, resource+cursor, size); cursor+=size; file_slots[0].cur++; file_slots[0].remain-=size; return size;
 }
 int File_Close(int fd) { assert(fd==0 && file_slots[0].active); file_slots[0].active=0; closes++; return 1; }
+static void verify_atlas_packet(int count);
 void TextureTable_QueueAll(TextureTableHeader *table) {
     if (table==(TextureTableHeader *)digit_table) { digit_uploads++; event(7); }
-    else { assert(table==(TextureTableHeader *)probe_table); event(1); }
+    else { assert(table==(TextureTableHeader *)probe_table); verify_atlas_packet(cached_count); event(1); }
 }
 void TextureTable_QueueOne(TextureTableHeader *table, s32 index) { assert((char *)table==hud_area && index==3); event(3); }
 void GsDraw_QueueTexFlush(void) { event(4); }
@@ -94,11 +95,38 @@ void GsDraw_QueueTexturedSprite(void *s) { assert(((ScreenSprite *)s)->tex0==PRO
 static int readfile(const char *p, u8 *buf, int cap) {
     FILE *f=fopen(p,"rb"); int n; assert(f); n=fread(buf,1,cap,f); assert(fgetc(f)==EOF); fclose(f); return n;
 }
+/* Interpret the packet exactly as TextureTable_QueueAll and VIF DIRECT
+   do. Check every non-payload byte against the known native template,
+   including the relocated CLUT transfer and the GIF EOP bit. */
+static void verify_atlas_packet(int count) {
+    const u8 *p=probe_table+32, *native=gage+word(gage+64);
+    int rows=(count+7)/8,bytes,tail,size,qwc,i;
+    if (!rows) rows=1;
+    bytes=rows*8192; tail=IMAGE+bytes; size=tail+ATLAS_TAIL_BYTES;
+    qwc=size/16-1;
+    assert(sizeof(probe_table)==0x6520 && ATLAS_CAPACITY==24);
+    assert(word(probe_table)==32+size && 32+size<=sizeof(probe_table));
+    assert(word(probe_table+4)==1 && word(probe_table+16)==32);
+    assert(word(p)==(0x70000000|qwc));
+    assert(word(p+0x1c)==(0x51000000|(qwc-1)));
+    assert(word(p+0x64)==rows*32 && word(p+0x80)==bytes/16);
+    assert((word(p)&0xffff)*16+16==size);
+    assert((word(p+0x1c)&0xffff)*16==size-32);
+    assert(word(p+0x44)==0x13043640 && word(p+0x60)==256);
+    for (i=0;i<IMAGE;i+=4) {
+        if(i==0 || i==0x1c || i==0x64 || i==0x80) continue;
+        assert(word(p+i)==word(native+i));
+    }
+    for (i=0;i<TAIL_CLUT;i++) assert(p[tail+i]==native[NATIVE_TAIL+i]);
+    for (i=0;i<1024;i++) {
+        assert(p[tail+TAIL_CLUT+i]==resource[2048+i]);
+        assert(p[ATLAS_MAX_TAIL+TAIL_CLUT+i]==resource[2048+i]);
+    }
+}
 static void verify_tiles(void) {
     const u8 *p=probe_table+32;
     int t,i,j;
-    assert(template_ok(p));
-    for (i=0;i<1024;i++) assert(p[CLUT+i]==resource[2048+i]);
+    verify_atlas_packet(cached_count);
     for(t=0;t<cached_count;t++) for(i=0;i<32;i++) for(j=0;j<32;j++)
         assert(p[IMAGE+(t/8*32+i)*256+t%8*32+j]==resource[4096+cached[t]*1024+i*32+j]);
 }
@@ -258,5 +286,64 @@ int main(int argc, char **argv) {
     assert(ne==1 && events[0]==8);
     hud_option[0]=1;
     puts("PASS: native HUD wrapper order and hidden QuickHUD passthrough");
+    /* Exercise a real third-row cache rebuild: 14 assignments plus six
+       distinct animation layers retained from an older loadout. Then force
+       a cache miss with a small loadout to check actual packet shrinkage. */
+    {
+        u16 wanted[ATLAS_CAPACITY];
+        int n, k, candidate, unused, used[496]={0};
+        anim_initialized=0;
+        n=desired_tiles(wanted);
+        assert(n==14);
+        for (i=0;i<n;i++) used[wanted[i]]=1;
+        candidate=0;
+        for (k=0;k<3;k++) {
+            while (used[candidate]) candidate++;
+            assert(candidate<(int)word(resource+24));
+            anim[k].current=candidate; used[candidate++]=1;
+            while (used[candidate]) candidate++;
+            assert(candidate<(int)word(resource+24));
+            anim[k].old=candidate; used[candidate++]=1;
+            anim[k].age=2; anim[k].old_alpha=128; anim[k].old_scale=1000;
+        }
+        anim_initialized=1;
+        n=desired_tiles(wanted); assert(n==20);
+        KF4QuickHud_Update(); assert(cached_count==20);
+        verify_tiles(); assert(word(probe_table+32+0x64)==96);
+        for (i=0;i<n;i++) assert(cached_slot(wanted[i])>=0);
+        /* Choose a missing tile mapped to an item. */
+        unused=-1;
+        for (i=0;i<(int)word(resource+28);i++) {
+            u32 pair=word(resource+64+i*4);
+            if (cached_slot(pair>>16)<0) { unused=pair&0xffff; break; }
+        }
+        assert(unused>=0);
+        counts[KF4_Q_ITEMS]=1; counts[KF4_Q_WEAPONS]=0; counts[KF4_Q_MAGIC]=0;
+        ids[KF4_Q_ITEMS][0]=1; selected[KF4_Q_ITEMS]=0;
+        item_level_defs[1].file_number=unused;
+        anim_initialized=0;
+        KF4QuickHud_Update(); assert(cached_count==3);
+        verify_tiles(); assert(word(probe_table+32+0x64)==32);
+        old_reads=reads; old_waits=waits;
+        KF4QuickHud_Update(); assert(reads==old_reads && waits==old_waits);
+        clear_draw(); KF4QuickHud_ProbeDraw(); assert(icon_draws==3);
+        puts("PASS: real 20-tile cache rebuild, three-row upload, shrink to one row, cached draws unchanged");
+    }
+    /* Force all valid upload heights, including shrink/grow transitions.
+       No GS emulation: this verifies exact serialized transfer lengths. */
+    for (i=0;i<=ATLAS_CAPACITY;i++) {
+        finish_atlas_packet(i); verify_atlas_packet(i);
+        finish_atlas_packet(ATLAS_CAPACITY-i); verify_atlas_packet(ATLAS_CAPACITY-i);
+    }
+    {
+        u16 list[ATLAS_CAPACITY]; int n=0;
+        for (i=22;i>=0;i--) insert_tile(list,&n,i);
+        assert(n==23);
+        for (i=0;i<23;i++) assert(list[i]==i);
+        insert_tile(list,&n,7); assert(n==23);
+        insert_tile(list,&n,23); assert(n==24);
+        insert_tile(list,&n,24); assert(n==24);
+    }
+    puts("PASS: 24-cell RAM bound, 0..24 occupancy, 32/64/96-row DMA and CLUT placement");
     return 0;
 }

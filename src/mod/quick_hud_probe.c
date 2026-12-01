@@ -16,9 +16,20 @@
 
 #define SECTOR 2048
 #define TILE 1024
-#define CHUNK 0x8500
+#define NATIVE_CHUNK 0x8500
+#define NATIVE_TAIL 0x8090
 #define IMAGE 0x90
-#define CLUT 0x8100
+/* At most 14 assignments + 3 active + 3 animation current + 3 old = 23.
+   Keep 24 cells in three rows; texture stride and GS base stay unchanged.
+   The final row of the native 256x128 texture is never needed by QuickHUD. */
+#define ATLAS_COLS 8
+#define ATLAS_MAX_ROWS 3
+#define ATLAS_CAPACITY (ATLAS_COLS * ATLAS_MAX_ROWS)
+#define ATLAS_ROW_BYTES (ATLAS_COLS * TILE)
+#define ATLAS_TAIL_BYTES (NATIVE_CHUNK - NATIVE_TAIL)
+#define ATLAS_MAX_TAIL (IMAGE + ATLAS_MAX_ROWS * ATLAS_ROW_BYTES)
+#define ATLAS_CHUNK (ATLAS_MAX_TAIL + ATLAS_TAIL_BYTES)
+#define TAIL_CLUT 0x70
 #define NATIVE_TEX0 0x8007DD05DD30B540UL
 #define PROBE_TEX0 0x2007DA85E1313640UL
 /* A second, smaller upload borrows the same texture and CLUT blocks. */
@@ -31,13 +42,13 @@
 #define FONT_CLUT 0x201d0
 
 /* Mutated only at the main-loop update boundary after waiting for DMA. */
-static u8 probe_table[32 + CHUNK] __attribute__((aligned(64)));
+static u8 probe_table[32 + ATLAS_CHUNK] __attribute__((aligned(64)));
 static u8 digit_table[32 + DIGIT_CHUNK] __attribute__((aligned(64)));
 static int font_ready;
 static u8 sector[SECTOR] __attribute__((aligned(64)));
 static int probe_ready, metadata_ready, disabled;
 static u8 lookup[SECTOR];
-static u16 cached[32];
+static u16 cached[ATLAS_CAPACITY];
 static int cached_count;
 static u32 resource_size;
 /* NTSC interlaced loop waits for field 1 (nominal 29.97 Hz): nine
@@ -199,7 +210,7 @@ static int active_tile(int channel) {
 }
 static void insert_tile(u16 *list, int *n, int tile) {
     int i,j;
-    if (tile < 0 || *n >= 32) return;
+    if (tile < 0 || *n >= ATLAS_CAPACITY) return;
     for (i=0;i<*n && list[i]<tile;i++) {}
     if (i<*n && list[i]==tile) return;
     for (j=*n;j>i;j--) list[j]=list[j-1];
@@ -263,12 +274,34 @@ static void animate(void) {
     }
     anim_initialized=1;
 }
+/* Keep the native 256x128 TEX0 (power-of-two dimensions) and 256-pixel
+   transfer stride; only the uploaded rectangle height changes. The draw UVs
+   address populated cells only. Move the validated palette packet immediately
+   after the used image rows and update all four length fields together.
+   Called only after Packet_WaitForSend, never from the draw function. */
+static void finish_atlas_packet(int count) {
+    u8 *p=probe_table+32;
+    int rows=(count+ATLAS_COLS-1)/ATLAS_COLS;
+    int bytes,tail,size,qwc;
+    if (!rows) rows=1; /* valid packet, even when no icons are drawn */
+    bytes=rows*ATLAS_ROW_BYTES;
+    tail=IMAGE+bytes;
+    size=tail+ATLAS_TAIL_BYTES;
+    qwc=size/16-1;
+    if (tail!=ATLAS_MAX_TAIL)
+        copy(p+tail,p+ATLAS_MAX_TAIL,ATLAS_TAIL_BYTES);
+    putword(probe_table,32+size);
+    putword(p,0x70000000|qwc);
+    putword(p+0x1c,0x51000000|(qwc-1));
+    putword(p+0x64,rows*32);
+    putword(p+0x80,bytes/16);
+}
 /* Only called once per ordinary game-loop frame, before queuing HUD draws.
    No resource reads when the sorted canonical set is unchanged. */
 void KF4QuickHud_Update(void) {
     const u8 *native;
     u8 *chunk=probe_table+32;
-    u16 wanted[32];
+    u16 wanted[ATLAS_CAPACITY];
     u32 off,next,size;
     int fd=-1,n,i,row,tile,last=-1;
     if (disabled || !hud_option[0] || !hud_visible[0] || game_status.paused) { anim_initialized=0; return; }
@@ -278,7 +311,7 @@ void KF4QuickHud_Update(void) {
         size=word(native);
         if (size!=110192 || word(native+4)!=6) goto fail;
         off=word(native+64); next=word(native+80);
-        if (off<112 || off>size || next>size || next<off || next-off!=CHUNK ||
+        if (off<112 || off>size || next>size || next<off || next-off!=NATIVE_CHUNK ||
             (off&15) || !template_ok(native+off)) goto fail;
         fd=open_resource();
         if (fd==-2) return;
@@ -288,12 +321,14 @@ void KF4QuickHud_Update(void) {
         copy(lookup,sector,SECTOR);
         if (!read_sector(fd,1)) goto fail;
         Packet_WaitForSend();
-        copy(chunk,native+off,CHUNK);
-        copy(chunk+CLUT,sector,1024);
+        /* Keep the validated CLUT transfer at the end of the maximum
+           packet. It is also the immutable source for shorter transfers. */
+        copy(chunk,native+off,ATLAS_MAX_TAIL);
+        copy(chunk+ATLAS_MAX_TAIL,native+off+NATIVE_TAIL,ATLAS_TAIL_BYTES);
+        copy(chunk+ATLAS_MAX_TAIL+TAIL_CLUT,sector,1024);
         font_ready=menu_heap && build_digit_table(
             font_address(),native+off);
         if (!font_ready) puts("QHUD: native font unavailable; quantity hidden");
-        putword(probe_table,sizeof(probe_table));
         putword(probe_table+4,1);
         putword(probe_table+16,32);
         metadata_ready=1;
@@ -320,10 +355,11 @@ void KF4QuickHud_Update(void) {
             last=tile/2;
         }
         for (row=0;row<32;row++)
-            copy(chunk+IMAGE+((i/8)*32+row)*256+(i%8)*32,
+            copy(chunk+IMAGE+((i/ATLAS_COLS)*32+row)*256+(i%ATLAS_COLS)*32,
                  sector+(tile&1)*TILE+row*32,32);
         cached[i]=tile;
     }
+    finish_atlas_packet(n);
     if (fd>=0) File_Close(fd);
     cached_count=n; probe_ready=1;
     animate();
@@ -347,7 +383,7 @@ static void draw_icon(int channel,int id,int scale,int alpha) {
     int tile=cached_slot(id), x,y,w,h;
     if (tile<0 || alpha<=0) return;
     w=(32*scale+500)/ANIM_SCALE; h=(40*scale+500)/ANIM_SCALE;
-    x=(tile%8)*32; y=(tile/8)*32;
+    x=(tile%ATLAS_COLS)*32; y=(tile/ATLAS_COLS)*32;
     Hud_InitSprite(&sprite,0x156,PROBE_TEX0,0,128,128,128,alpha,
                    24+channel*50-w/2,404-(channel==1?0:15)-h/2,0,w,h,x,y,x+32,y+32);
     GsDraw_QueueTexturedSprite(&sprite);
