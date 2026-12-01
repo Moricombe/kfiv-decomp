@@ -6,6 +6,26 @@ The goal is to bring modern controls, quality-of-life improvements, and new game
 
 This project targets the original PlayStation 2 hardware rather than being a separate PC port.
 
+## Screenshots
+
+<details>
+<summary>Click to view screenshots (8 images)</summary>
+
+<br>
+
+<p align="center">
+  <img src="docs/screenshots/01. New HUD Elements.png" width="49%">
+  <img src="docs/screenshots/02. System - QuickSlots.png" width="49%">
+  <img src="docs/screenshots/03. Settings - FOV.png" width="49%">
+  <img src="docs/screenshots/04. Settings - Controls - Keys.png" width="49%">
+  <img src="docs/screenshots/05. Settings - Controls - Analogs.png" width="49%">
+  <img src="docs/screenshots/06. QuickSlots - Weapons.png" width="49%">
+  <img src="docs/screenshots/07. QuickSlots - Magic.png" width="49%">
+  <img src="docs/screenshots/08. QuickSlots - Items.png" width="49%">
+</p>
+
+</details>
+
 ## Installation
 
 Download **KF4Enhanced.zip** from [Releases](../../releases) and extract its three files into one folder. You need your own original, unmodified USA DVD image (SLUS-20318). Other regions and translated/modified versions are not supported.
