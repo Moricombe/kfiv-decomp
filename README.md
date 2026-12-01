@@ -37,19 +37,25 @@ This project targets the original PlayStation 2 hardware rather than being a sep
 ### Quick Slots & Inventory
 
 - [x] Quick weapon switching — up to 3 weapons
-- [x] Quick magic switching — up to 3 spells
+- [x] Quick magic switching — up to 3 spell families
 - [x] Quick item switching — up to 8 items
 - [x] Dedicated D-pad shortcuts
-- [x] Hold-to-reset item selection
+- [x] Hold-to-reset item selection (15 player updates)
 - [x] Native Quick Slots assignment menu
 - [x] Slot assignment, replacement, removal and reordering
 - [x] Automatic synchronization with manually equipped weapons and magic
 - [x] Magic slot compatibility with spell level progression
 - [x] Preservation of depleted item assignments
-- [ ] In-game Quick Slots HUD
-- [ ] Persistent Quick Slots assignments on Memory Card
+- [x] In-game Quick Slots HUD with original item, magic and weapon artwork
+- [x] Independent scale/fade transitions (~300 ms at nominal NTSC update rate)
+- [x] Consumable quantities in the original game font
+- [x] Persistent Quick Slots assignments and active selections on Memory Card (KF4E v3)
 
 Quick Slots are a quality-of-life feature: assignments add no weight and do not impose tactical capacity limits. Native equipment weight, normal slot counts (3 weapons, 3 spells, 8 items) and switching safety checks remain intact.
+
+### Quality of Life
+
+- [x] Always-enabled Auto-Loot Gold: gold from enemies killed by the player is credited immediately, with the original pickup notice and reward calculation. Chest and map gold retain their original pickup behavior.
 
 ## Default Quick Slot Controls
 
@@ -65,14 +71,15 @@ Quick Slots are a quality-of-life feature: assignments add no weight and do not 
 
 - Extended non-matching ELF build system
 - Source-level C modifications
-- Retail function slot preservation — 224/224 supported functions
+- Strict retail function slot preservation — seven previously verified groups (224 functions), plus the new gold.c group
 - Strict instruction, symbol and relocation verification
 - Incremental compilation with hash-verified object caching
 - Reproducible ELF builds
 - Frozen retail build baseline
 - Extended memory layout and allocation reporting
 - Incremental ISO patching with backup support
-- KF4.DAT archive unpacking and repacking
+- KF4.DAT archive unpacking, repacking and explicit member append
+- Compact ISO rebuild and locally generated QuickHUD resource packing
 - TMX texture export and import
 - Incremental resource patching
 - Automated regression tests
@@ -93,17 +100,12 @@ Quick Slots are a quality-of-life feature: assignments add no weight and do not 
 
 ### Interface & Quality of Life
 
-- [ ] Native in-game Quick Slots HUD
-- [ ] Quick Slots selection and availability indicators
-- [ ] Consumable quantity indicators
-- [ ] Persistent Quick Slots assignments
-- [ ] Memory Card save extension and migration support
 - [ ] Adaptive head bobbing based on actual movement
 - [ ] Further native UI refinements
 
 ### Gameplay Rebalancing
 
-- [ ] Rebalance quick weapon, magic and item switching
+- [ ] Review native switching behavior during broader gameplay testing (no added Quick Slots weight or capacity restrictions)
 - [ ] Evaluate light, medium and heavy equipment playstyles
 - [ ] Evaluate special equipment sets and weight-reducing accessories
 - [ ] Review dash stamina cost and recovery duration
@@ -118,9 +120,9 @@ Quick Slots are a quality-of-life feature: assignments add no weight and do not 
 - [ ] Extended PCSX2 compatibility testing
 - [ ] Real PlayStation 2 hardware validation
 - [ ] Runtime memory usage and stability testing
-- [ ] Save compatibility and migration testing
+- [ ] Broader save compatibility and migration testing on target hardware
 - [ ] Performance optimization where necessary
-- [ ] Installation and build documentation
+- [ ] Validate a complete fresh-install and build procedure
 - [ ] First public experimental release
 
 ## Compatibility
@@ -129,16 +131,18 @@ Quick Slots are a quality-of-life feature: assignments add no weight and do not 
 |---|---|
 | NTSC-U / SLUS-20318 | Target version |
 | PCSX2 | Development and testing |
-| Real PlayStation 2 hardware | Supported target, ongoing validation |
+| Real PlayStation 2 hardware | Intended target; full validation pending |
 | Other regional versions | Not currently supported |
 
 ## Project Status
 
 **Work in progress — experimental development.**
 
-The core control enhancements, movement mechanics, Quick Slots system, and Quick Slots assignment interface have been implemented.
+The core controls, movement/dash, Quick Slots assignment and switching, animated HUD, native quantity font, optimized RAM/DMA path, KF4E v3 save persistence and always-enabled Auto-Loot Gold are implemented and have been reported working in-game on the development setup. Quick Slots development is complete; further optimization is not planned unless a specific issue warrants it.
 
-Development is currently focused on completing the in-game HUD, save persistence, gameplay balancing, and hardware compatibility testing.
+The last measured strict build before Auto-Loot Gold preserved 224/224 retail functions, used the unchanged `MEM_END` of `0x01E80000`, and left 74.08 KiB before that ceiling. Auto-Loot Gold has passed user gameplay testing; its final EE slot count, ELF hash and memory report have not yet been recorded here. This headroom is not a measurement of free runtime heap.
+
+Next: small quality-of-life improvements, wider regression and hardware validation, and release preparation. See [current technical status](docs/ENHANCED_STATUS.md).
 
 Implemented features are subject to further changes based on gameplay testing.
 
@@ -150,6 +154,8 @@ No original game assets or precompiled game executables are distributed.
 - [ISO deployment and recovery](docs/DEPLOYMENT.md)
 - [Resource tools](docs/RESOURCE_TOOLS.md)
 - [Regression testing](docs/TESTING.md)
+- [Current technical status and save compatibility](docs/ENHANCED_STATUS.md)
+- [Compact ISO rebuild](docs/ISO_REBUILD.md)
 - [Development history](DEVELOPMENT_HISTORY.md) and [new development notes](DEVELOPMENT_HISTORY/README.md)
 - [Original decompilation documentation](docs/UPSTREAM.md)
 - [Upstream roadmap](docs/ROADMAP.md), [game data](docs/GAME_DATA.md), [function index](docs/FUNCTION_INDEX.md), [retail bugs](docs/RETAIL_BUGS.md)

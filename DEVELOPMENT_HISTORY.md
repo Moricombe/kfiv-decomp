@@ -1,6 +1,6 @@
 # Development History — King’s Field IV: PS2 Enhanced
 
-Historical record consolidated from the 44 root-level development notes in the repository audit at `d86efb42c58736a7c5947c2df5d442b9f980d7c7` (`enhanced-ps2`). Entries are arranged by development dependency, not asserted exact release dates. The original notes are preserved verbatim in the collapsed archive below. Historical commands, version requirements and test results are not current installation instructions.
+Historical record initially consolidated from the 44 root-level development notes in the repository audit at `d86efb42c58736a7c5947c2df5d442b9f980d7c7` (`enhanced-ps2`). Entries are arranged by development dependency, not asserted exact release dates. The original notes are preserved in the collapsed archives below; later notes retain their original intermediate validation status. Historical commands, version requirements and test results are not current installation instructions.
 
 New development notes belong in [`DEVELOPMENT_HISTORY/`](DEVELOPMENT_HISTORY/). At the next cleanup, append new milestones and archive their source notes here without rewriting earlier history.
 
@@ -110,7 +110,29 @@ New development notes belong in [`DEVELOPMENT_HISTORY/`](DEVELOPMENT_HISTORY/). 
 
 **Retail Tail Fix V1** — Real EE probe had a final function shorter by 144 bytes (21,988 vs 22,132 expected). Append `.text` / `.org <retail text size>,0` to assembly, retaining strict verify; no production ELF padding. Target strict build expects 224 functions in seven groups and repeat SHA-256 equality. ([original note](#note-44)).
 
-## Status at the audit snapshot
+### 9. Native HUD resource infrastructure and QoL reset
+
+**DAT Packer v2 / QuickHUD resource / compact ISO rebuild** — Explicit member append preserves existing archive entries and payloads; the locally generated QHUD v1 resource has 495 lookup records, 268 unique tiles and 227 aliases (278,528 bytes). Compact mkps2iso rebuild verifies ISO9660/UDF payloads and preserves the padded ELF. The prepared test ISO was subsequently used for successful gameplay tests. ([DAT](#note-45), [QHUD](#note-46), [ISO](#note-47)).
+
+**VRAM probe / Quick Slots QoL / dynamic mini-atlas** — Borrow and restore native HUD VRAM, correct icon dimensions to 32×40, remove Tactical Capacity and Progressive Item Slot Weight while preserving native equipment weight and safety gates. Resolve assigned IDs to canonical graphics and load only required sectors; no extra HUD disc reads on ordinary cached cycling. User confirmed reassignment, manual equipment and map transitions; native weapon/magic loading may still stall. ([probe](#note-48), [QoL](#note-49), [dynamic atlas](#note-50)).
+
+### 10. Animation, native font and optimization
+
+**Animation / retail recovery** — Independent old/new sprite scale and alpha over nine main-loop updates (~300 ms nominal NTSC); magic and weapon raised 15 units; item reset threshold reduced from 30 to 15 updates. Retail wrapper fixes resolve overflows in GameLoop_ResetSystems, GameLoop_Run and GameLoop_DrawFrame while retaining order. Native font replaces provisional seven-segment count using ten original glyphs and second CLUT; user confirmed appearance. Final recovery build restored all 224 functions in seven groups without warnings; 67.84 KiB remained before MEM_END. ([animation](#note-51), [recovery 1](#note-52), [font](#note-53), [recovery 2](#note-54)).
+
+**DMA / RAM v1** — 24-cell cache instead of 32; upload 8/16/24 KiB of indexed image data according to occupancy; full native restore retained. Host tests on real resources and EE build passed; user confirmed gameplay. Static BSS reduced by 8,208 bytes, remaining address budget increased to 75.61 KiB. Further optimization intentionally deferred. ([original note](#note-55)).
+
+### 11. Persistence and Auto-Loot Gold
+
+**KF4E v3** — The existing 64-byte record at decoded offset 0x14304 now contains all 14 ordered assignments and three active indices in the former 20-byte reserved tail. Real v1/v2 serializers migrate to v3; original checksums and card format preserved. User confirmed the in-game verification; strict EE build preserved 224/224 slots, with 74.08 KiB remaining and no additional BSS/data. Quick Slots is complete. Older Enhanced builds do not recognize v3. ([original note](#note-56)).
+
+**Auto-Loot Gold v1** — HolyLand-inspired, always enabled; credit player-attributed enemy rewards immediately with the original cap and notice. Preserve the original caller's amount calculation and RNG calls; other deaths, chests and map gold retain native drops. Add gold.c to strict retail-slot verification. Host regression and user gameplay confirmation reported; the final Auto-Loot Gold EE slot count, memory report and ELF hash are not available in the recorded logs. ([original note](#note-57)).
+
+## Current status — 2026-12-01
+
+Quick Slots (including HUD, native font, RAM/DMA optimization and persistence) and Auto-Loot Gold are implemented and reported working in gameplay. Latest measured build is the Persistence v3 baseline: 224/224 retail functions, MEM_END 0x01E80000, 75,856 bytes (74.08 KiB) remaining before the ceiling; SHA-256 `c64a83ca9b4884e070cf9340bd5a86f026303b36e89b13856c60847d3c996a6d`. Auto-Loot Gold adds another strict slot group; no final numeric claim is made without its build report. No further HUD optimization is planned absent a concrete problem. Broader playthrough, real-console validation and release preparation remain open. See [current technical status](docs/ENHANCED_STATUS.md).
+
+## Status at the audit snapshot (historical)
 
 The project README at `d86efb4` reports implemented controls, FOV, movement/dash, persistent settings, Quick Slots and initial Tactical Capacity. It lists 224/224 supported retail functions and reproducible ELF builds as development-tool capabilities. These are repository-reported status, not a new verification performed during documentation consolidation. Quick Slots HUD, persistent Quick Slots, adaptive head bobbing, balancing and broader hardware/save validation remain pending. Preserve the frozen baseline, strict address/slot checks and memory ceiling `0x01E80000`; compare ELF SHA-256 before and after cleanup.
 
@@ -2015,5 +2037,298 @@ KF4_PLAYER_RELOCATE=0 KF4_RETAIL_SLOTS=1 ./build_mod.sh build --extended 2>&1 | 
 только в временной тестовой фикстуре. Реальный EE ассемблер/линкер здесь недоступен.
 Откат: .venv/bin/python tools/install_retail_tail_fix_v1.py clear
 ```
+
+</details>
+
+## Subsequent development notes (verbatim archive)
+
+These 13 notes describe intermediate patch states. Later confirmations and superseded decisions are recorded in the milestones above.
+
+<a id="note-45"></a>
+<details>
+<summary>45. DAT_PACKER_V2.md</summary>
+
+# DAT Packer v2 — append support
+
+Added explicit repeatable `--append PATH` mode to the existing USA template-based DAT packer. `File_LoadArchiveToc` reads 0x20000 bytes; `KF_File_Open` scans 64-byte records by case-insensitive name. Append preserves original record offsets and all original bytes except the total/count fields and verified zero TOC slots. New payloads are aligned to 0x8000. Output is read back and compared; failed writes are removed. Original replacement modes are unchanged.
+
+Synthetic regression: original roundtrip, replacements, relayout, multi-member append, dry run, preservation and rejection cases passed. Original retail DAT and ISO/UDF integration remain to be tested. No game source or ELF changes.
+
+</details>
+
+<a id="note-46"></a>
+<details>
+<summary>46. QUICKHUD_RESOURCE_V1.md</summary>
+
+# QuickHUD binary resource v1
+
+Offline generator: `tools/kf4_quickhud_pack.py`. Input is the compact atlas directory (or ZIP with files at its root): atlas.json, tiles8.bin, clut8.bin. Output is local `menu/quickhud.bin`; do not commit generated game assets.
+
+## Binary contract
+
+All integers little-endian. Header is 64 bytes: magic QHUD followed by fifteen u32 fields, in order: version (1), header size (64), cell size (32), PSM (0x13), CPSM (0), tile count, item model record count, magic model record count, lookup offset (64), CLUT offset (2048), tile offset (4096), tile stride (1024), total file size, CRC32 of all bytes after header, reserved (0).
+
+Lookup records are pairs of u16 (numeric model filename ID, canonical tile slot), sorted by ID within each group. Item records (select2/iNNNN.mod, including equipment) precede magic records (select/mNNNN.mod). Missing IDs have no record. These are model filename IDs, not proven gameplay item IDs. Duplicate graphics share a canonical tile slot. Lookup must fit in sector zero; reject overflow. CLUT is unchanged CSM1 PSMCT32 in sector one, with zero padding. Tiles are linear row-major PSMT8 indices, not GS-swizzled VRAM or DMA packets. Pad final odd tile count to a full sector.
+
+Real input: 495 records, 268 tiles, 227 aliases; 278528 bytes. Host tests verify all lookup records, exact tile and CLUT bytes, sector addressing, malformed payload rejection and padding. No game code changed. Native File_Read rounds reads up to sectors; sector buffers and proper file-layer synchronization required. File_Seek only seeks to current cursor, so arbitrary sector access needs separate loader work. CRC is generated offline; runtime full-file CRC policy remains undecided. Native resource loading, GS upload, ISO/UDF deployment and gameplay ID mapping are not yet tested.
+
+Run `python tests/regression/test_quickhud_pack.py [compact-atlas-directory]` directly. Generate with `python tools/kf4_quickhud_pack.py COMPACT_ATLAS OUTPUT/menu/quickhud.bin`. Existing output is not overwritten.
+
+</details>
+
+<a id="note-47"></a>
+<details>
+<summary>47. ISO_REBUILD_V1.md</summary>
+
+# Compact ISO rebuild v1
+
+Add a standalone mkps2iso rebuild wrapper using the provided compact KFIV US
+layout. Extract and verify both filesystem views, replace only KF4.DAT,
+preserve the existing executable verbatim and verify rebuilt payloads.
+No changes to the native build or existing executable slot tool. Real-image
+and hardware validation remain required.
+
+</details>
+
+<a id="note-48"></a>
+<details>
+<summary>48. QUICKHUD_VRAM_PROBE_V1.md</summary>
+
+# QuickHUD native resource loader and VRAM probe v1
+
+Diagnostic stage only, for SLUS-203.18. The existing ISO builder and fixed 8 MiB ELF slot are unchanged. The game loop calls the probe once at session reset and immediately after the native HUD draw. All new state, constants and implementation are in `src/mod/quick_hud_probe.c`. The mod does not change item/weapon/magic selection, capacity, weight, saves or gameplay. It is not the final Quick Slots HUD.
+
+## Resource and packet
+
+The probe uses `File_Open("menu/quickhud.bin", 0, 1)` only with both file slots inactive and without pending reads or a file-layer lock. It reads a complete sector at a time into a 64-byte-aligned buffer. Header magic/version/layout, actual file length, record count, per-group sorted IDs and slot bounds are checked before copying. The first 18 sectors contain the lookup sector, palette sector and 32 tiles. No full resource CRC32 is performed because this probe deliberately does not read the entire master resource. No arbitrary seek or runtime MOD decoding is added.
+
+The native `gage.tx2` table has six entries and size 110192 bytes. Its fourth DMA chunk (index 3) is 0x8500 bytes. The probe verifies all non-payload packet words and copies the chunk into its own immutable table, replacing only the 32768-byte image at chunk offset 0x90 and the 1024-byte CLUT at offset 0x8100. The host test independently checks exact scatter placement of all 32 tile-major images into a 256x128 linear upload, and compares every palette byte. This uses the existing game's DMA packet format rather than a new packet generator. No original texture pixels are embedded in source.
+
+## VRAM borrow/restore hypothesis
+
+TBP 0x3640, TBW 4, PSMT8, TW 8, TH 7; CBP 0x3ED4, PSMCT32, CSM1. Same footprint as retail HUD chunk 3. While native HUD is visible and enabled, and the game is not paused, queue the probe table (native FLUSHA), TEXFLUSH, three fixed test tiles (1, 7, 13) with normal alpha blending, then queue original chunk 3 (native FLUSHA), TEXFLUSH and restore the last native HUD texture registers and blend. CLD=1 forces the test palette and the last native HUD palette to load, preserving CLD compare registers during that forced load. The final restoration also writes the native TEX0 and TEX1. The packet order is tested on host; correct GS execution, CLUT caching and complete later render-state compatibility remain to be demonstrated on PCSX2/PS2. No permanent extra GS allocation is intended. Approximately 66 KiB additional texture/palette payload per drawn frame, plus commands.
+
+The immutable probe table, aligned sector buffer and ready flag consume 36132 bytes of static data before alignment and code. `MEM_END` unchanged; verify actual heap displacement and retail slot sizes with the strict EE build. No writes to the original HUD RAM. No I/O during drawing. A missing/invalid resource or unsupported native packet disables the diagnostic for that session. Native disc-read retry behavior is unchanged.
+
+## Verification
+
+`python tests/regression/test_quick_hud_probe.py` runs actual C against mocked file and GS queue APIs using synthetic fixtures. Optional `--gage /path/gage.tx2 --qhud /path/quickhud.bin` repeats with real local resources. Both passed during development, including exact packet validation, lock/active/pending gates, corrupt header/lookup/short read rejection, immutable table reuse, all 32 tiles and CLUT, HUD visibility/pause gates and draw/restore queue ordering. This is not a hardware test. EE compilation/link, 224 retail slots, strict address audit, PCSX2/PS2 behavior and performance are pending. To disable the experiment, revert the two game-loop call sites or revert this isolated patch. Do not disable strict build checks.
+
+</details>
+
+<a id="note-49"></a>
+<details>
+<summary>49. QUICK_SLOTS_QOL_V1.md</summary>
+
+# Quick Slots QoL v1
+
+Remove Tactical Capacity and Progressive Item Slot Weight by design. Retain the native equipment weight calculation and six ailment defence clamps, assignment UI, 8 item / 3 weapon / 3 magic slots, availability checks and native switching safety vetoes. Assigning and removing items no longer changes player weight. The former balance regression now checks native weight and unrestricted cycling; historical development notes remain unchanged.
+
+VRAM Probe: narrow diagnostic sprite quads from 40x40 to 32x40, keeping their centers, for the observed widescreen output. This is a provisional display-aspect adjustment, not a universal PS2 aspect correction. Texture UVs, packet sequence and borrowed VRAM addresses are unchanged. Dynamic cache and transition animation are not implemented here.
+
+</details>
+
+<a id="note-50"></a>
+<details>
+<summary>50. QUICKHUD_DYNAMIC_ATLAS_V1.md</summary>
+
+# QuickHUD dynamic mini-atlas v1
+
+Replaces the three fixed diagnostic images with actual active magic, item and weapon sprites, in that order. Keeps the tested 256x128 PSMT8 native DMA template, CLUT, GS borrow/restore region and corrected 32x40 display size. No new resource format, DAT, ISO, save or balancing changes. The existing session reset clears HUD cache metadata, and the normal game loop calls the cache update before drawing a frame.
+
+## ID resolution and cache
+
+- Item and weapon IDs map through `item_level_defs[id].file_number`, as in the retail select2 menu loader. The empty hand is hidden.
+- Magic maps through the actual equipped spell ID (1..90); assigned families are resolved to their available spell levels through the Quick Slots API. Empty or unavailable active item slots are hidden.
+- The QHUD v1 lookup table has separate sorted item and magic ID ranges. Binary search resolves canonical tiles. The cache uses a sorted, deduplicated set of all assigned tiles (up to 8 items, 3 magic and 3 weapons) plus current active tiles. Reordering or cycling an unchanged canonical set does not read from DVD.
+- On a changed set, reads only the needed sectors, each containing two tiles, and scatters them into the 32-cell mini-atlas. Rebuilds the whole selected set on change; incremental tile reuse and transition retention are left for a later step.
+- Reads only with both native file descriptors idle and no file lock/pending read. Updates `cur` and `remain` on the exclusively owned synchronous descriptor, using checked sector indices within QHUD, then uses original `File_Read` and `File_Close`. No changes to the retail file layer. Busy file layer defers the update, cached matching icons remain visible, and uncached active icons are hidden. Missing/invalid resource or short read disables HUD for that session.
+- Waits for the previous GS send before changing the DMA-referenced table, only in the normal game-loop update before queuing the next HUD draw. No reads or payload changes inside the draw hook. Uses existing game packet submission ordering. On change, synchronous disc access may cause a short pause; ordinary cycling does not issue disc reads. Full CRC32 still not checked in the partial reader.
+
+## Verification
+
+Host regression uses synthetic QHUD/packet fixtures and optional real `gage.tx2` and `quickhud.bin`. It exercises actual C ID mapping, sector seeking/scatter, shared canonical IDs, all 14 assignments, repeated item/weapon/magic cycles, reorder without reload, busy-drive deferral, missing/corrupt resource and queue ordering. Mocked file/GS APIs cannot prove EE layout, real optical-drive timing or GS synchronization; check 224 retail slots, strict address audit, MEM_END and gameplay in PCSX2/PS2. Animation and persistence are not included.
+
+</details>
+
+<a id="note-51"></a>
+<details>
+<summary>51. QUICKHUD_ANIMATION_V1.md</summary>
+
+# QuickHUD Animation v1
+
+- Three independent transitions on changes of canonical sprite: outgoing layer shrinks 1.0 -> 0.6 and fades 128 -> 0; incoming layer shrinks 1.3 -> 1.0 and fades 0 -> 128. Draw about the center, old before new. Nine main-loop updates (~300 ms at nominal NTSC 29.97 Hz; slower if frames stall). On rapid switches, retain the current incoming layer's visible scale/alpha as the outgoing starting state; discard the older outgoing layer. No animation for aliases of identical artwork. Reset transitions when the HUD is hidden or the session is reset.
+- Magic and Weapon move up by 15 native coordinate units; Item stays in place. Item quantity is read from the native inventory byte table and drawn centered above the icon using a provisional compact seven-segment GS sprite style, without a new texture/CLUT. Quantity updates immediately, rather than fading with the icon. Suppress the quantity when its active tile is not yet available or stock is zero.
+- Retain previous canonical tiles across a cache rebuild; keep surplus tiles until a new tile requires rebuilding. No extra reads on ordinary cached switches, animation completion or reordering. Existing Borrow & Restore and DMA wait protocol unchanged.
+- D-pad Down return-to-first threshold: 30 -> 15 player updates; all short holds from 1 through 14 and long-hold one-shot behavior tested.
+- Replace two session-reset calls in GameLoop_ResetSystems with one extension wrapper (same call order). Intended to remove 4-byte overflow of the 248-byte retail slot. EE compiler/linker verification pending; do not waive strict slot or address checks.
+- Host tests passed using synthetic and actual gage.tx2/QHUD data; Quick Items, Quick Slots UI and QoL weight regression passed. Actual GS alpha, frame pacing, quantity appearance and EE slot fit still require runtime verification. No changes to DAT/ISO resources, MEM_END or native weapon/magic loading.
+
+</details>
+
+<a id="note-52"></a>
+<details>
+<summary>52. QUICKHUD_RETAIL_RECOVERY_V1.md</summary>
+
+# QuickHUD retail slot recovery v1
+
+Animation v1 builds and runs, but GameLoop_Run is 1072 bytes versus its 1064-byte retail slot. This relocates the entire game_loop.c unit. Replace the consecutive KF4QuickHud_Update and GameLoop_DrawFrame calls with one extension wrapper, preserving their order, argument, and frame boundary. No change to DMA, HUD appearance, resource format, gameplay, or MEM_END. Host regression checks wrapper order and ordinary cache reads. EE slot fit remains to be verified on the original toolchain. Native quantity glyphs are a separate follow-up; this patch retains the current seven-segment rendering.
+
+</details>
+
+<a id="note-53"></a>
+<details>
+<summary>53. QUICKHUD_NATIVE_FONT_V1.md</summary>
+
+# QuickHUD Native Font v1
+
+Replace the temporary seven-segment item count with the original half-width
+numeral glyphs. `Message_Init` already loads root `font.tmr` into the native
+menu heap; no new archive resource, disc read, embedded font asset, ISO rebuild,
+or change to quickhud.bin is required.
+
+The SLUS-203.18 font texture table has a 512x512 PSMT4 image and two PSMCT32
+16-entry palettes. The half-width codes 0x810..0x819 in Message_Format resolve
+to the ten adjacent 10x20 cells beginning at (160,460), with the second palette
+(CBP 0x3FE1). A valid font layout is required; on mismatch the quantity alone
+is hidden. Copy these indexed cells and the second CLUT exactly, without
+requantization or nibble swapping, into a 128x32 PSMT4 transfer. Pad unused
+texels with index 15. Use the existing validated HUD DMA template to create
+this transfer; no original asset bytes are committed.
+
+Draw 1–3 centered 8x16 digit sprites at y=365, above the active item. Queue the
+font upload only when a positive quantity is displayed, after all icon draws,
+using the same borrowed TBP 0x3640 / CBP 0x3ED4, TBW 2, TW 7, TH 5, CLD 1.
+Flush textures, draw with original neutral modulation and alpha, then restore
+the entire original HUD texture and CLUT through the existing path. No new
+permanent VRAM allocation. The immutable session-local font DMA table takes
+2400 bytes before alignment, and each count display adds a 2352-byte referenced
+DMA body (2112 bytes image and palette payload). The previous semisegment
+renderer is removed. No gameplay or animation timing changes.
+
+Requires QuickHUD Animation v1 and Retail Recovery v1. Synthetic and real
+resource host tests verify the native font packet, exact glyph index and CLUT
+copy, all quantities 1..255, omission at zero, malformed font isolation, and
+upload/draw/restore ordering. EE compilation, actual GS blending/CLUT behavior,
+and font appearance still require the local build and in-game validation.
+
+</details>
+
+<a id="note-54"></a>
+<details>
+<summary>54. QUICKHUD_RETAIL_RECOVERY_V2.md</summary>
+
+# QuickHUD retail slot recovery v2
+
+Native Font v1 EE build fits GameLoop_ResetSystems and GameLoop_Run, but GameLoop_DrawFrame is 1840 bytes against its 1832-byte slot. Replace the consecutive Hud_Draw and KF4QuickHud_ProbeDraw calls with a single extension wrapper, preserving native HUD drawing even when QuickHUD is hidden. No changes to frame ordering, animation, resources or MEM_END.
+
+Message_GetFontTexture returns a 32-bit address. On the EE ABI, pointers are 32-bit while unsigned long is 64-bit; use a direct u32-to-pointer conversion on MIPS and retain the unsigned long bridge for the LP64 host fixture. Host tests passed on synthetic and original gage/QHUD/font data, including wrapper ordering and hidden HUD passthrough. EE compilation, slot fit and actual GS font appearance remain to be verified.
+
+</details>
+
+<a id="note-55"></a>
+<details>
+<summary>55. QUICKHUD_DMA_RAM_V1.md</summary>
+
+# QuickHUD DMA / RAM v1
+
+## Baseline and constraints
+
+QuickHUD after Retail Recovery v2; user confirmed native digits and normal gameplay. Preserve the retail call wrappers, animation, coordinates, font, resource container v1, and strict address audit. MEM_END remains unchanged. No DAT or ISO rebuild is required.
+
+## Bounded cache and variable transfer
+
+The desired set contains at most 14 assigned icons, 3 active icons, 3 animation-current and 3 animation-old icons (23 before deduplication). Reduce the 32-cell cache to 24 cells, arranged as three rows of eight 32x32 PSMT8 tiles. Keep the existing 256-pixel stride, TEX0 dimensions (256x128), TBP 0x3640, CBP 0x3ED4, CLUT, and UVs. The transfer rectangle height is 32, 64 or 96 according to the number of cached tiles. Zero cached tiles use a valid minimum-height packet but no HUD draw is queued unless an animation layer is drawable.
+
+On rebuilding the cache, after Packet_WaitForSend, relocate the validated CLUT transfer to immediately follow the image payload and update the DMA QWC, VIF DIRECT immediate, TRXREG height and GIF IMAGE NLOOP. The original CLUT packet and bytes remain at the fixed maximum tail as the source for short packets. Neither the draw path nor an unchanged cached set modifies DMA data. Cached surplus tiles are retained until a cache miss, as before; removal alone does not force a reload or a smaller packet.
+
+The full native 256x128 HUD restore, digit transfer, TEXFLUSH, FLUSHA, register restoration and GS ordering are unchanged. No claim is made that the untransferred rows are free VRAM. No new GS allocations or disc reads on ordinary cached selection changes.
+
+## Memory and bandwidth
+
+- DMA atlas array: 34,080 -> 25,888 bytes (8,192 bytes saved).
+- Canonical ID array: 64 -> 48 bytes (16 bytes saved); same reduction in local wanted array.
+- Static array total savings: 8,208 bytes, before EE alignment/linker/code-size effects.
+- PSMT8 image payload: 32 KiB -> 8/16/24 KiB; shared CLUT stays 1 KiB.
+- With full native restore and digit upload, additional pixel/palette traffic: 68, 44/52/60 KiB (rounded, excludes packet control words; exact totals 69,696 -> 45,120/53,312/61,504 bytes).
+- Savings per visible HUD draw: 24/16/8 KiB. No measured FPS claim.
+
+## Verification
+
+Host harness checks actual queued DMA header, VIF DIRECT length, TRXREG, GIF IMAGE count, untouched native command words, CLUT placement and byte identity of all cached tiles. Tests cover every occupancy from 0 to 24, alternating packet heights, full 14 assignments, 20 distinct tiles including transition layers, real cache shrink to three tiles, all prior animation/font/draw and busy-file regressions. Run:
+
+```
+.venv/bin/python tests/regression/test_quick_hud_probe.py --gage /mnt/f/KF4/unpacked/gage.tx2 --qhud /mnt/f/KF4/quickhud_overlay/menu/quickhud.bin --font /mnt/f/KF4/unpacked/font.tmr
+```
+
+Host tests are not a GS emulator. EE compilation, 224/224 retail slots, memory report and PCSX2/PS2 runtime verification remain required. Do not remove the native restore or synchronization without separate validation.
+
+</details>
+
+<a id="note-56"></a>
+<details>
+<summary>56. QUICK_SLOTS_PERSISTENCE_V3.md</summary>
+
+# Quick Slots Persistence / KF4E v3
+
+## Scope
+
+Save the ordered Quick Slots rings and their active selections per native save slot. The existing KF4E record stays at decoded save image offset `0x14304`, size 64 bytes. No new Memory Card file, card I/O, heap allocation, static data buffer, DAT/ISO resource or change to retail save code. The existing stock writer, inner checksums, and outer checked Memory Card format are unchanged.
+
+## Record format (little endian)
+
+| Offset | Size | Meaning |
+|---|---:|---|
+| `+0` | 4 | `KF4E` signature |
+| `+4` | 2 | Version 3 |
+| `+6` | 2 | Size 64 |
+| `+8` | 4 | IEEE CRC32 of all 64 bytes, treating the CRC field as zero |
+| `+12` | 12 | Six legacy button bindings |
+| `+24` | 16 | Eight analog settings |
+| `+40` | 1 | FOV |
+| `+41` | 1 | Reserved, zero |
+| `+42` | 2 | Run binding |
+| `+44` | 3 | Ring counts: items, weapons, magic |
+| `+47` | 3 | Zero-based active indices in the same order (zero for empty rings) |
+| `+50` | 8 | Absolute item IDs |
+| `+58` | 3 | Absolute weapon IDs (150 is native empty hand) |
+| `+61` | 3 | Magic families 1..30 (not the current spell level) |
+
+Only populated entries are written; unused entries are zero. Reject duplicate IDs, out-of-range counts/indices, wrong category IDs, nonzero unused entries, unsupported version, invalid settings or CRC. Invalid or absent records reset Enhanced settings and rings; ordinary native save fields remain untouched. As in v2, an invalid live profile produces no extension rather than a partial record.
+
+## Load and save semantics
+
+`Game_ReadSaveImage` calls the extension reader before restoring inventory, spell levels, and native equipped weapon/magic. Deserialization therefore validates the record structurally without consulting the prior session's inventory. The existing runtime availability gates still control using or equipping objects. Exhausted items and temporarily unavailable assignments remain in their rings. Spell families resolve to the restored game's current levels. Native equipment is the authority for equipped weapon/magic; the writer reconciles its snapshot without changing the live rings or triggering equipment loads. On loading, the existing synchronization reconciles rings against restored native equipment. Empty rings retain the existing implicit equipped-weapon/magic fallback.
+
+The native session reset already clears the QuickHUD cache, then applies the save. HUD contents are rebuilt automatically from restored IDs. No animation, texture, pending gesture, pointer or DMA state is persisted.
+
+## Compatibility
+
+- Retail saves: Enhanced defaults and empty explicit rings.
+- v1/v2: read existing profiles (including v1 Run migration); empty explicit rings.
+- v3: restore settings and ordered rings.
+- Older Enhanced executables do not recognize v3 and reset Enhanced settings. Retail fields remain in the native format. A retail re-save is expected to erase the extension. Keep pre-v3 card backups for rollback.
+
+## Host validation
+
+`tests/regression/test_save_persistence_v3.py` replaces the v2 regression entry. It compiles actual v3 code, the original v1 reader/writer from the historical patch, and an exact snapshot of the pre-v3 `save_settings.c` under `tests/fixtures/save_persistence_v2/`.
+
+Passed: 2,772 v1 migrations, 2,310 v2 migrations and v3 control-profile roundtrips, 1,813 ring count/active-index combinations, full 14-slot assignment/reorder/save/load using the real API, exhausted/reacquired items, manual equip snapshot reconciliation, magic-level resolution, cross-save isolation, 2,048 one-bit corruptions across empty v1/v2/v3 and populated v3 records, CRC-valid malformed records, 641 inner and 86 outer checksums. Existing Quick Items, Quick Slots UI, QoL weight, and QuickHUD tests also passed, including original HUD resources. These are host tests with mock game state and synthetic checked card files; EE build and real card save/load are pending.
+
+## Local verification
+
+Use a separate copy of the memory card. Save with all rings populated and nonzero active selections, restart the emulator (not a savestate), and load the native save. Verify settings, assignments, order, active selection, and HUD. Test loading a different save, a pre-v3 save, and New Game; check no assignments leak. Save and reload a depleted item and verify it remains assigned. Test `--inspect` on extracted `BASLUS-20318Gxx` files (not the whole card image). No ISO rebuild is needed; update ELF with the existing slot tool.
+
+</details>
+
+<a id="note-57"></a>
+<details>
+<summary>57. AUTO_GOLD_V1.md</summary>
+
+# Auto-Loot Gold v1
+
+Always enabled, inspired by Voicedrew11's HolyLand `patches/game/item.patch` (`Gold_DropFromEntity`). Only enemy drops credited to the player (hit-source bits 38–39) are collected immediately. The original amount calculation, position and rotation calculation, and RNG calls remain in the retail caller. The helper uses the native 999999 cap and MSG_GOLD notice; other deaths call the original Gold_Drop with unchanged arguments and return value. Zero reward retains the retail early return (unused value). Chest and map gold, Gold_Update, saves and settings are untouched.
+
+The helper lives in src/mod/auto_gold.c to avoid enlarging the 408-byte retail caller. gold.c is added to the existing strict retail-slot verifier. No changes to the verifier, Address Audit or MEM_END. Actual EE slot fit and runtime behaviour require target build and testing. The original function and helper are exercised by the host regression, with a host-only normalization of the retail zero-reward return for modern compilers.
 
 </details>

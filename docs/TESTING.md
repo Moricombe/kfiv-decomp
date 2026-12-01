@@ -20,6 +20,18 @@ Optional `--retail-probe ZIP` selects archived EE objects instead of local objec
 
 Individual test scripts can still be executed directly from `tests/regression/`. `test_retail_slots_v1.py` is retained as a specialized older object/FOV regression, not counted in the default suite; its compatibility with current code requires separate verification. The ten scripts in `tests/legacy/` preserve older checks, some of which expect obsolete interfaces; they are not current regression gates. Do not interpret a legacy failure as evidence of a new regression without examining its assumptions. No old test assertions have been removed except the obsolete exact builder-revision requirement in the Address Audit regression, which now exercises the current audit function with its original behavioral assertions.
 
+## Feature and resource checks
+
+```bash
+.venv/bin/python tests/regression/test_save_persistence_v3.py
+.venv/bin/python tests/regression/test_auto_gold_v1.py
+.venv/bin/python tests/regression/test_quick_hud_probe.py --gage /path/to/gage.tx2 --qhud /path/to/menu/quickhud.bin --font /path/to/font.tmr
+.venv/bin/python tests/regression/test_quickhud_pack.py
+.venv/bin/python tests/regression/test_kf4_iso_build.py
+```
+
+Run the resource checks separately; the core runner does not supply real HUD assets or invoke the standalone resource packer and ISO rebuild regressions. Back up the Memory Card and test native saves across a full restart, not savestates. Check assignment order, active selections, depleted items, v1/v2 migration, cross-save isolation, and New Game. Verify Auto-Loot Gold on player kills while chest and map gold retain normal interaction.
+
 ## Cleanup acceptance
 
-Before and after cleanup run the strict build from [BUILD.md](BUILD.md); compare the successful ELF SHA-256, including a cache-disabled build. Preserve baseline, address audit, memory ceiling and 224 retail slots. Record individual regression results and investigate failures before committing. Test a copy of the memory card, never the sole save. Host tests do not establish EE ABI, actual GS/DMA behavior, or hardware compatibility.
+Before and after cleanup run the strict build from [BUILD.md](BUILD.md); compare the successful ELF SHA-256, including a cache-disabled build. Preserve baseline, address audit, memory ceiling and all configured retail slots (including gold.c). Record individual regression results and investigate failures before committing. Test a copy of the memory card, never the sole save. Host tests do not establish EE ABI, actual GS/DMA behavior, or hardware compatibility.

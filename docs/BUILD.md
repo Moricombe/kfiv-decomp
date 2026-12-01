@@ -13,7 +13,7 @@ KF4_PLAYER_RELOCATE=0 KF4_RETAIL_SLOTS=1 ./build_mod.sh build --extended 2>&1 | 
 sha256sum build/mod/kfiv.elf
 ```
 
-Require `MOD BUILD OK`, 224/224 retail functions preserved across seven groups, no whole-unit fallback for those groups, successful address/layout validation and `MEM_END = 0x01E80000`. Do not deploy a stale or pending ELF on failure. The ceiling is not proof of runtime heap sufficiency.
+Require `MOD BUILD OK`, all configured retail function slots preserved (seven previously verified groups totaling 224 functions, plus `src/game/item/gold.c`), no whole-unit fallback for any of these groups, successful address/layout validation and `MEM_END = 0x01E80000`. Do not deploy a stale or pending ELF on failure. The ceiling is not proof of runtime heap sufficiency. Record the actual function count, memory report and ELF SHA-256; the final post-Auto-Loot Gold metrics are not yet documented.
 
 Compile cache defaults to enabled. Set `KF4_COMPILE_CACHE=0` for an independent recompilation; all final validation and linking must still run. Do not run concurrent builds. `KF4_PLAYER_RELOCATE=1` and `KF4_RETAIL_SLOTS=0` are diagnostic alternatives, not release settings.
 

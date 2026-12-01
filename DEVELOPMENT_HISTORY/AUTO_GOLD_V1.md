@@ -1,5 +1,0 @@
-# Auto-Loot Gold v1
-
-Always enabled, inspired by Voicedrew11's HolyLand `patches/game/item.patch` (`Gold_DropFromEntity`). Only enemy drops credited to the player (hit-source bits 38–39) are collected immediately. The original amount calculation, position and rotation calculation, and RNG calls remain in the retail caller. The helper uses the native 999999 cap and MSG_GOLD notice; other deaths call the original Gold_Drop with unchanged arguments and return value. Zero reward retains the retail early return (unused value). Chest and map gold, Gold_Update, saves and settings are untouched.
-
-The helper lives in src/mod/auto_gold.c to avoid enlarging the 408-byte retail caller. gold.c is added to the existing strict retail-slot verifier. No changes to the verifier, Address Audit or MEM_END. Actual EE slot fit and runtime behaviour require target build and testing. The original function and helper are exercised by the host regression, with a host-only normalization of the retail zero-reward return for modern compilers.

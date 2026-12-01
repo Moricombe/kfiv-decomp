@@ -15,9 +15,13 @@ mkdir -p "$HOME/ps2dev/iso_backups"
 
 For the separate OPL copy, set `ISO=/mnt/opl/DVD/aKF4test.iso` and repeat with a fresh backup directory only when OPL is stopped. The patcher checks ISO9660/UDF extents, writes changed sectors and verifies readback. Without `--apply` it is read-only. An oversized ELF requires a newly prepared test image.
 
+The prepared Enhanced image must also contain the locally generated `menu/quickhud.bin` and the modified Controls menu resource. Subsequent code-only updates (including KF4E v3 and Auto-Loot Gold) require only the ELF patch. Back up the Memory Card before save-format migration.
+
 ## New test image
 
 `tools/iso_slot.py prepare build/mod/kfiv.elf PATH_TO_NEW_BOOT_FILE` prepares the reserved boot file for a local MKPS2ISO project. Use your own extracted disc files and XML, then build a separate test ISO with `mkps2iso`. Verify on PCSX2 and hardware before using incremental updates. No original game data or generated images belong in Git.
+
+For an expanded DAT use the [compact ISO rebuild workflow](ISO_REBUILD.md); the fixed-size resource patcher cannot enlarge an archive. See [Resource tools](RESOURCE_TOOLS.md) for QHUD generation.
 
 ## Recovery
 

@@ -19,6 +19,15 @@ Use the original DAT as a read-only template. Output must be new and outside the
 
 Remove `--dry-run` to write the archive. Repeat `--append PATH` for multiple new members. This mode is separate from `--overlay` and `--relayout`. It requires zero-filled space for the new TOC records within the original 128 KiB runtime buffer and before the first payload. Existing names (case-insensitive), unsafe paths, empty inputs and 32-bit overflow are rejected. Existing member records, offsets, payloads and padding are preserved; the original archive is read-only. The output is verified against the source and new payloads. An expanded DAT needs separate ISO/UDF deployment validation; do not use the fixed-size ISO patcher to expand it.
 
+## QuickHUD resource
+
+```bash
+.venv/bin/python tools/kf4_quickhud_pack.py COMPACT_ATLAS OVERLAY/menu/quickhud.bin
+.venv/bin/python tools/kf4_dat_pack.py ORIGINAL.DAT OVERLAY NEW.DAT --append menu/quickhud.bin
+```
+
+The compact atlas is locally generated from original sprite assets and contains `atlas.json`, `tiles8.bin` and `clut8.bin` at its root (directory or ZIP). The packer does not overwrite existing output. QHUD v1 has a 64-byte header, sorted item/magic model-ID lookup, shared PSMT8 CLUT at offset 2048 and 32×32 tile payloads at offset 4096. The tested resource contains 495 IDs and 268 unique tiles; 278,528 bytes total. The runtime validates the structure and reads selected sectors; it does not calculate the full-file CRC. Use the [compact ISO rebuild](ISO_REBUILD.md) to deploy an expanded DAT. The original font is read from existing runtime game data; no generated digit resource is needed. Keep all extracted artwork and generated binary resources local.
+
 ## Controls title and TMX
 
 ```bash
