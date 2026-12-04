@@ -192,7 +192,7 @@ int Player_CollideWithMap(void) {
                     do {
                         Collision_DropOnTriangleWithin(strip_point[0].position, strip_point[1].position, strip_point[2].position,
                                       &COLLISION_SCRATCH->point.x, reach);
-                        if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < floor_height) {
+                        if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] <= floor_height) {
                             found = TRUE;
                             floor_height = COLLISION_RESULT->point[1];
                             player_state.record_flag_block = record->flag_block_bit;

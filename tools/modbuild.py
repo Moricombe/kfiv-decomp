@@ -371,7 +371,8 @@ def build(extended):
     slot_units = {"src/game/ui/menu_screens.c", "src/game/core/game_loop.c",
                   "src/game/input/input.c", "src/game/player/player_update.c",
                   "src/game/player/magic_ladder.c", "src/game/core/game.c",
-                  "src/game/player/attack.c", "src/game/item/gold.c"}
+                  "src/game/player/attack.c", "src/game/item/gold.c",
+                  "src/game/player/player_collision.c"}
     player_relocate = os.environ.get('KF4_PLAYER_RELOCATE', '0')
     if player_relocate not in ('0','1') or (player_relocate == '1' and (not extended or slot_mode != '1')):
         die('KF4_PLAYER_RELOCATE=1 requires extended build with retail slots enabled')
